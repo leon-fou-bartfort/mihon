@@ -59,13 +59,13 @@ import eu.kanade.presentation.manga.components.PornhwaDbChapterAvatarStack
 import eu.kanade.presentation.manga.components.PornhwaDbEmptyFilteredChapters
 import eu.kanade.presentation.manga.components.PornhwaDbFilterPanel
 import eu.kanade.presentation.manga.components.PornhwaDbInlineSceneDetails
-import eu.kanade.tachiyomi.ui.manga.PornhwaDbUiState
 import eu.kanade.presentation.util.formatChapterNumber
 import eu.kanade.tachiyomi.data.coil.ChapterThumbnailImage
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.source.getNameForMangaInfo
 import eu.kanade.tachiyomi.ui.manga.ChapterList
 import eu.kanade.tachiyomi.ui.manga.MangaViewModel
+import eu.kanade.tachiyomi.ui.manga.PornhwaDbUiState
 import eu.kanade.tachiyomi.util.system.copyToClipboard
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.roundedfilled.PlayArrow
@@ -742,7 +742,11 @@ fun MangaScreenLargeImpl(
                                 ChapterHeader(
                                     enabled = !isAnySelected,
                                     chapterCount = chapters.size,
-                                    missingChapterCount = if (pornhwaDbState.hasActiveFilter) 0 else state.missingChapterCount,
+                                    missingChapterCount = if (pornhwaDbState.hasActiveFilter) {
+                                        0
+                                    } else {
+                                        state.missingChapterCount
+                                    },
                                     onClick = onFilterButtonClicked,
                                 )
                             }
@@ -921,7 +925,9 @@ private fun LazyListScope.sharedChapterItems(
                         onChapterSwipe(item, it)
                     },
                     trailingContent = pornhwaDbActions
-                        ?.takeIf { !isAnyChapterSelected && pornhwaDbState.showSceneBadges && chapterScenes.isNotEmpty() }
+                        ?.takeIf {
+                            !isAnyChapterSelected && pornhwaDbState.showSceneBadges && chapterScenes.isNotEmpty()
+                        }
                         ?.let { actions ->
                             {
                                 PornhwaDbChapterAvatarStack(

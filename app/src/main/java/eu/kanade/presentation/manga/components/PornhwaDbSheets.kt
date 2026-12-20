@@ -371,7 +371,11 @@ fun PornhwaDbFilterPanel(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
-                    text = stringResource(MR.strings.pornhwadb_filtered_chapters, filteredChapterCount, totalChapterCount),
+                    text = stringResource(
+                        MR.strings.pornhwadb_filtered_chapters,
+                        filteredChapterCount,
+                        totalChapterCount,
+                    ),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.Medium,
@@ -850,7 +854,8 @@ fun PornhwaDbCharactersSheet(
                 isLoading && characters.isEmpty() -> LoadingBox()
                 characters.isEmpty() -> EmptyInfo(stringResource(MR.strings.pornhwadb_no_characters))
                 else -> {
-                    val mainChars = remember(characters) { characters.filter { it.role.equals("Main", ignoreCase = true) } }
+                    val mainChars =
+                        remember(characters) { characters.filter { it.role.equals("Main", ignoreCase = true) } }
                     val supportingChars = remember(characters) {
                         characters.filter { it.role.equals("Supporting", ignoreCase = true) }
                     }

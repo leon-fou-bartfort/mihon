@@ -104,7 +104,7 @@ class PornhwaDbUtilsTest {
     }
 
     @Test
-    fun `buildCharacterFilterOptions counts distinct chapters, orders by role then count, and omits zero-scene characters`() {
+    fun `buildCharacterFilterOptions counts distinct chapters and orders by role`() {
         val mainA = char(1, "Alice", role = "Main")
         val mainB = char(2, "Bianca", role = "Main")
         val support = char(3, "Clara", role = "Supporting")
@@ -169,12 +169,19 @@ class PornhwaDbUtilsTest {
                 "/api/v1/me" -> jsonResponse(
                     request = request,
                     code = 403,
-                    body = """{"error":"Missing scope","code":"INSUFFICIENT_SCOPE","requestId":"req-1","details":{"requiredScope":"library:read"}}""",
+                    body = """
+                        {"error":"Missing scope","code":"INSUFFICIENT_SCOPE",
+                        "requestId":"req-1","details":{"requiredScope":"library:read"}}
+                    """.trimIndent(),
                 )
                 "/api/v1/pornhwa" -> jsonResponse(
                     request = request,
                     code = 200,
-                    body = """{"data":[{"id":1,"title":"Test"}],"pagination":{"page":1,"limit":1,"total":1,"totalPages":1,"hasMore":false},"requestId":"req-2"}""",
+                    body = """
+                        {"data":[{"id":1,"title":"Test"}],
+                        "pagination":{"page":1,"limit":1,"total":1,"totalPages":1,"hasMore":false},
+                        "requestId":"req-2"}
+                    """.trimIndent(),
                 )
                 else -> error("Unexpected path: ${request.url}")
             }
@@ -224,7 +231,14 @@ class PornhwaDbUtilsTest {
                     request = request,
                     code = 200,
                     etag = "\"etag-fresh\"",
-                    body = """{"data":{"id":99,"pornhwa":{"id":191,"title":"Secret Class","slug":"secret-class","listing":"public","coverImage":null,"status":"On Going","totalChapters":250,"genreTags":[]},"status":"reading","currentChapter":10,"startedAt":null,"finishedAt":null,"notes":null,"timesCompleted":0,"priority":null,"isPrivate":true,"hasReview":false},"requestId":"r1"}""",
+                    body = """
+                        {"data":{"id":99,"pornhwa":{"id":191,"title":"Secret Class",
+                        "slug":"secret-class","listing":"public","coverImage":null,
+                        "status":"On Going","totalChapters":250,"genreTags":[]},
+                        "status":"reading","currentChapter":10,"startedAt":null,"finishedAt":null,
+                        "notes":null,"timesCompleted":0,"priority":null,"isPrivate":true,
+                        "hasReview":false},"requestId":"r1"}
+                    """.trimIndent(),
                 )
                 "PUT" -> {
                     putCount++
@@ -240,7 +254,14 @@ class PornhwaDbUtilsTest {
                             request = request,
                             code = 200,
                             etag = "\"etag-new\"",
-                            body = """{"data":{"id":99,"pornhwa":{"id":191,"title":"Secret Class","slug":"secret-class","listing":"public","coverImage":null,"status":"On Going","totalChapters":250,"genreTags":[]},"status":"reading","currentChapter":12,"startedAt":null,"finishedAt":null,"notes":null,"timesCompleted":0,"priority":null,"isPrivate":true,"hasReview":false},"requestId":"r3"}""",
+                            body = """
+                                {"data":{"id":99,"pornhwa":{"id":191,"title":"Secret Class",
+                                "slug":"secret-class","listing":"public","coverImage":null,
+                                "status":"On Going","totalChapters":250,"genreTags":[]},
+                                "status":"reading","currentChapter":12,"startedAt":null,
+                                "finishedAt":null,"notes":null,"timesCompleted":0,"priority":null,
+                                "isPrivate":true,"hasReview":false},"requestId":"r3"}
+                            """.trimIndent(),
                         )
                     }
                 }
@@ -277,7 +298,12 @@ class PornhwaDbUtilsTest {
                 request = request,
                 code = 200,
                 etag = "W/\"page-$page\"",
-                body = """{"data":[{"id":$page,"chapterStart":$page,"chapterEnd":null,"description":null,"tags":[],"characters":[]}],"pagination":{"page":$page,"limit":100,"total":1500,"totalPages":15,"hasMore":true},"requestId":"r-$page"}""",
+                body = """
+                    {"data":[{"id":$page,"chapterStart":$page,"chapterEnd":null,
+                    "description":null,"tags":[],"characters":[]}],
+                    "pagination":{"page":$page,"limit":100,"total":1500,"totalPages":15,"hasMore":true},
+                    "requestId":"r-$page"}
+                """.trimIndent(),
             )
         }
         val api = PornhwaDbApi(
@@ -302,7 +328,12 @@ class PornhwaDbUtilsTest {
                         request = request,
                         code = 200,
                         etag = "W/\"ch\"",
-                        body = """{"data":[{"id":1,"chapterStart":1,"chapterEnd":null,"description":"Scene","tags":["Drama"],"characters":[]}],"pagination":{"page":1,"limit":100,"total":1,"totalPages":1,"hasMore":false},"requestId":"r1"}""",
+                        body = """
+                            {"data":[{"id":1,"chapterStart":1,"chapterEnd":null,
+                            "description":"Scene","tags":["Drama"],"characters":[]}],
+                            "pagination":{"page":1,"limit":100,"total":1,"totalPages":1,"hasMore":false},
+                            "requestId":"r1"}
+                        """.trimIndent(),
                     )
                     "/api/v1/pornhwa/55/characters" -> jsonResponse(
                         request = request,
@@ -343,7 +374,12 @@ class PornhwaDbUtilsTest {
                     jsonResponse(
                         request = request,
                         code = 200,
-                        body = """{"data":[{"id":1,"chapterStart":1,"chapterEnd":null,"description":"Secret","tags":[],"characters":[]}],"pagination":{"page":1,"limit":100,"total":1,"totalPages":1,"hasMore":false},"requestId":"r1"}""",
+                        body = """
+                            {"data":[{"id":1,"chapterStart":1,"chapterEnd":null,
+                            "description":"Secret","tags":[],"characters":[]}],
+                            "pagination":{"page":1,"limit":100,"total":1,"totalPages":1,"hasMore":false},
+                            "requestId":"r1"}
+                        """.trimIndent(),
                     )
                 } else {
                     jsonResponse(
@@ -387,7 +423,11 @@ class PornhwaDbUtilsTest {
                 jsonResponse(
                     request = chain.request(),
                     code = 200,
-                    body = """{"data":[],"pagination":{"page":1,"limit":20,"total":0,"totalPages":1,"hasMore":false},"requestId":"r1"}""",
+                    body = """
+                        {"data":[],
+                        "pagination":{"page":1,"limit":20,"total":0,"totalPages":1,"hasMore":false},
+                        "requestId":"r1"}
+                    """.trimIndent(),
                 )
             }
             .build()

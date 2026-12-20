@@ -166,7 +166,12 @@ class PornhwaDbApi(
                 request = GET(url, headers = headers),
             )
             if (page == 1 && response.notModified) {
-                return@withContext ConditionalResult(notModified = true, data = null, etag = response.etag ?: ifNoneMatch)
+                return@withContext ConditionalResult(
+                    notModified = true,
+                    data = null,
+                    etag =
+                    response.etag ?: ifNoneMatch,
+                )
             }
             if (page == 1) {
                 firstEtag = response.etag
@@ -573,7 +578,8 @@ class PornhwaDbApi(
         private val JSON_MEDIA_TYPE = APP_JSON.toMediaType()
 
         private const val SEARCH_FIELDS =
-            "id,title,slug,coverImage,status,description,artists,authors,releaseYear,releaseMonth,genreTags,averageRating,totalChapters"
+            "id,title,slug,coverImage,status,description,artists,authors," +
+                "releaseYear,releaseMonth,genreTags,averageRating,totalChapters"
         private const val DETAIL_FIELDS = SEARCH_FIELDS
 
         private const val MAX_SCENE_PAGES = 10

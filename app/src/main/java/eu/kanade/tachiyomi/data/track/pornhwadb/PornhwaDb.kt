@@ -100,7 +100,13 @@ class PornhwaDb(
 
     override fun get10PointScore(track: DomainTrack): Double = track.score * 2.0
 
-    override fun indexToScore(index: Int): Double = if (index <= 0) 0.0 else SCORE_LIST.getOrNull(index)?.toDoubleOrNull() ?: 0.0
+    override fun indexToScore(index: Int): Double = if (index <=
+        0
+    ) {
+        0.0
+    } else {
+        SCORE_LIST.getOrNull(index)?.toDoubleOrNull() ?: 0.0
+    }
 
     override fun displayScore(track: DomainTrack): String = formatPornhwaDbScore(track.score)
 

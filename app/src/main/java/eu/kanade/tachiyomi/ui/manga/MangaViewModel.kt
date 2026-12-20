@@ -372,7 +372,13 @@ class MangaViewModel(
                     combine(pornhwaDbLoading, pornhwaDbError, ::Pair),
                     pornhwaDbPrefs,
                     pornhwaDbInteraction,
-                ) { metadata, chapterNumbers, (isLoading, errorMessage), (showBadges, showImages, blurUnread), interaction ->
+                ) {
+                        metadata,
+                        chapterNumbers,
+                        (isLoading, errorMessage),
+                        (showBadges, showImages, blurUnread),
+                        interaction,
+                    ->
                     val scenes = metadata?.scenes.orEmpty()
                     val allCharacters = metadata?.characters.orEmpty()
                     val sceneIndex = buildSceneIndexByChapter(chapterNumbers, scenes)
