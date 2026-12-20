@@ -1,0 +1,115 @@
+name: Fork Release
+on:
+  push:
+    tags:
+      - v*
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag to build and release (must already exist)
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  MIHON_GITHUB_RELEASE: true
+
+jobs:
+  release:
+    if: github.repository == 'leon-fou-bartfort/mihon'
+    name: Build and Release
+    runs-on: 'ubuntu-26.04'
+
+    steps:
+      - name: Resolve tag name
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            echo "tag=$INPUT_TAG" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Verify signing secrets
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+          KEY_STORE_PASSWORD: ${{ secrets.KEY_STORE_PASSWORD }}
+          ALIAS: ${{ secrets.ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          missing=""
+          [ -z "$SIGNING_KEY" ] && missing="$missing SIGNING_KEY"
+          [ -z "$KEY_STORE_PASSWORD" ] && missing="$missing KEY_STORE_PASSWORD"
+          [ -z "$ALIAS" ] && missing="$missing ALIAS"
+          [ -z "$KEY_PASSWORD" ] && missing="$missing KEY_PASSWORD"
+          if [ -n "$missing" ]; then
+            echo "::error::Missing repository secrets:$missing"
+            exit 1
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ steps.meta.outputs.tag }}
+
+      - name: Set up JDK
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          java-version-file: .github/.java-version
+          distribution: temurin
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+
+      - name: Decode signing keystore
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+        run: |
+          printf '%s' "$SIGNING_KEY" | base64 -d > "${{ runner.temp }}/release.keystore"
+
+      - name: Build release APKs
+        env:
+          storeFile: ${{ runner.temp }}/release.keystore
+          storePassword: ${{ secrets.KEY_STORE_PASSWORD }}
+          keyAlias: ${{ secrets.ALIAS }}
+          keyPassword: ${{ secrets.KEY_PASSWORD }}
+        run: ./gradlew assembleRelease -Pdist=local
+
+      - name: Rename APKs
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          set -e
+          mv app/build/outputs/apk/release/app-universal-release.apk "mihon-${TAG}.apk"
+          mv app/build/outputs/apk/release/app-arm64-v8a-release.apk "mihon-arm64-v8a-${TAG}.apk"
+          mv app/build/outputs/apk/release/app-armeabi-v7a-release.apk "mihon-armeabi-v7a-${TAG}.apk"
+          mv app/build/outputs/apk/release/app-x86-release.apk "mihon-x86-${TAG}.apk"
+          mv app/build/outputs/apk/release/app-x86_64-release.apk "mihon-x86_64-${TAG}.apk"
+
+      - name: Remove keystore
+        if: always()
+        run: rm -f "${{ runner.temp }}/release.keystore"
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: Mihon ${{ steps.meta.outputs.tag }}
+          generate_release_notes: true
+          draft: false
+          prerelease: false
+          files: |
+            mihon-${{ steps.meta.outputs.tag }}.apk
+            mihon-arm64-v8a-${{ steps.meta.outputs.tag }}.apk
+            mihon-armeabi-v7a-${{ steps.meta.outputs.tag }}.apk
+            mihon-x86-${{ steps.meta.outputs.tag }}.apk
+            mihon-x86_64-${{ steps.meta.outputs.tag }}.apk
