@@ -55,6 +55,11 @@ import eu.kanade.presentation.manga.components.MangaChapterListItem
 import eu.kanade.presentation.manga.components.MangaInfoBox
 import eu.kanade.presentation.manga.components.MangaToolbar
 import eu.kanade.presentation.manga.components.MissingChapterCountListItem
+import eu.kanade.presentation.manga.components.PornhwaDbChapterAvatarStack
+import eu.kanade.presentation.manga.components.PornhwaDbEmptyFilteredChapters
+import eu.kanade.presentation.manga.components.PornhwaDbFilterPanel
+import eu.kanade.presentation.manga.components.PornhwaDbInlineSceneDetails
+import eu.kanade.tachiyomi.ui.manga.PornhwaDbUiState
 import eu.kanade.presentation.util.formatChapterNumber
 import eu.kanade.tachiyomi.data.coil.ChapterThumbnailImage
 import eu.kanade.tachiyomi.data.download.model.Download
@@ -128,6 +133,10 @@ fun MangaScreen(
     onChapterSelected: (ChapterList.Item, Boolean, Boolean) -> Unit,
     onAllChapterSelected: (Boolean) -> Unit,
     onInvertSelection: () -> Unit,
+
+    // PornhwaDB metadata
+    pornhwaDbState: PornhwaDbUiState = PornhwaDbUiState(),
+    pornhwaDbActions: PornhwaDbActions? = null,
 ) {
     val context = LocalContext.current
     val onCopyTagToClipboard: (tag: String) -> Unit = {
@@ -172,6 +181,8 @@ fun MangaScreen(
             onChapterSelected = onChapterSelected,
             onAllChapterSelected = onAllChapterSelected,
             onInvertSelection = onInvertSelection,
+            pornhwaDbState = pornhwaDbState,
+            pornhwaDbActions = pornhwaDbActions,
         )
     } else {
         MangaScreenLargeImpl(
@@ -209,6 +220,8 @@ fun MangaScreen(
             onChapterSelected = onChapterSelected,
             onAllChapterSelected = onAllChapterSelected,
             onInvertSelection = onInvertSelection,
+            pornhwaDbState = pornhwaDbState,
+            pornhwaDbActions = pornhwaDbActions,
         )
     }
 }
@@ -262,15 +275,21 @@ private fun MangaScreenSmallImpl(
     onChapterSelected: (ChapterList.Item, Boolean, Boolean) -> Unit,
     onAllChapterSelected: (Boolean) -> Unit,
     onInvertSelection: () -> Unit,
+
+    pornhwaDbState: PornhwaDbUiState = PornhwaDbUiState(),
+    pornhwaDbActions: PornhwaDbActions? = null,
 ) {
     val chapterListState = rememberLazyListState()
 
-    val (chapters, listItem, isAnySelected) = remember(state) {
-        Triple(
-            first = state.processedChapters,
-            second = state.chapterListItems,
-            third = state.isAnySelected,
-        )
+    val (chapters, listItem, isAnySelected) = remember(state, pornhwaDbState) {
+        val baseChapters = state.processedChapters
+        val baseItems = state.chapterListItems
+        if (pornhwaDbState.hasActiveFilter) {
+            val filtered = baseChapters.filter { pornhwaDbState.matchesChapter(it.chapter.chapterNumber) }
+            Triple(first = filtered, second = filtered, third = state.isAnySelected)
+        } else {
+            Triple(first = baseChapters, second = baseItems, third = state.isAnySelected)
+        }
     }
 
     BackHandler(enabled = isAnySelected) {
@@ -416,6 +435,34 @@ private fun MangaScreenSmallImpl(
                         )
                     }
 
+                    if (pornhwaDbState.isLinked && pornhwaDbActions != null) {
+                        item(
+                            key = "pornhwadb-filter-panel",
+                            contentType = "pornhwadb-filter-panel",
+                        ) {
+                            PornhwaDbFilterPanel(
+                                characters = pornhwaDbState.characterFilterOptions,
+                                tags = pornhwaDbState.tagFilterOptions,
+                                selectedCharacterIds = pornhwaDbState.selectedCharacterIds,
+                                selectedTagsNormalized = pornhwaDbState.selectedTagsNormalized,
+                                expandAll = pornhwaDbState.expandAll,
+                                showCharacterImages = pornhwaDbState.showCharacterImages,
+                                isLoading = pornhwaDbState.isLoading,
+                                isReaderOnly = pornhwaDbState.isReaderOnly,
+                                errorMessage = pornhwaDbState.errorMessage,
+                                filteredChapterCount = chapters.size,
+                                totalChapterCount = state.processedChapters.size,
+                                onToggleCharacter = pornhwaDbActions.onToggleCharacter,
+                                onToggleTag = pornhwaDbActions.onToggleTag,
+                                onClearFilters = pornhwaDbActions.onClearFilters,
+                                onToggleExpandAll = pornhwaDbActions.onToggleExpandAll,
+                                onToggleAvatars = pornhwaDbActions.onToggleAvatars,
+                                onOpenCastSheet = pornhwaDbActions.onOpenCastSheet,
+                                onRefresh = pornhwaDbActions.onRefresh,
+                            )
+                        }
+                    }
+
                     item(
                         key = MangaScreenItem.CHAPTER_HEADER,
                         contentType = MangaScreenItem.CHAPTER_HEADER,
@@ -423,9 +470,18 @@ private fun MangaScreenSmallImpl(
                         ChapterHeader(
                             enabled = !isAnySelected,
                             chapterCount = chapters.size,
-                            missingChapterCount = state.missingChapterCount,
+                            missingChapterCount = if (pornhwaDbState.hasActiveFilter) 0 else state.missingChapterCount,
                             onClick = onFilterClicked,
                         )
+                    }
+
+                    if (pornhwaDbState.hasActiveFilter && chapters.isEmpty() && pornhwaDbActions != null) {
+                        item(
+                            key = "pornhwadb-empty-filtered",
+                            contentType = "pornhwadb-empty-filtered",
+                        ) {
+                            PornhwaDbEmptyFilteredChapters(onClearFilters = pornhwaDbActions.onClearFilters)
+                        }
                     }
 
                     sharedChapterItems(
@@ -440,6 +496,8 @@ private fun MangaScreenSmallImpl(
                         onChapterSelected = onChapterSelected,
                         onChapterSwipe = onChapterSwipe,
                         thumbnailRatio = state.chapterThumbnailRatio,
+                        pornhwaDbState = pornhwaDbState,
+                        pornhwaDbActions = pornhwaDbActions,
                     )
                 }
             }
@@ -496,16 +554,22 @@ fun MangaScreenLargeImpl(
     onChapterSelected: (ChapterList.Item, Boolean, Boolean) -> Unit,
     onAllChapterSelected: (Boolean) -> Unit,
     onInvertSelection: () -> Unit,
+
+    pornhwaDbState: PornhwaDbUiState = PornhwaDbUiState(),
+    pornhwaDbActions: PornhwaDbActions? = null,
 ) {
     val layoutDirection = LocalLayoutDirection.current
     val density = LocalDensity.current
 
-    val (chapters, listItem, isAnySelected) = remember(state) {
-        Triple(
-            first = state.processedChapters,
-            second = state.chapterListItems,
-            third = state.isAnySelected,
-        )
+    val (chapters, listItem, isAnySelected) = remember(state, pornhwaDbState) {
+        val baseChapters = state.processedChapters
+        val baseItems = state.chapterListItems
+        if (pornhwaDbState.hasActiveFilter) {
+            val filtered = baseChapters.filter { pornhwaDbState.matchesChapter(it.chapter.chapterNumber) }
+            Triple(first = filtered, second = filtered, third = state.isAnySelected)
+        } else {
+            Triple(first = baseChapters, second = baseItems, third = state.isAnySelected)
+        }
     }
 
     val insetPadding = WindowInsets.systemBars.only(WindowInsetsSides.Horizontal).asPaddingValues()
@@ -643,6 +707,34 @@ fun MangaScreenLargeImpl(
                                 bottom = contentPadding.calculateBottomPadding(),
                             ),
                         ) {
+                            if (pornhwaDbState.isLinked && pornhwaDbActions != null) {
+                                item(
+                                    key = "pornhwadb-filter-panel",
+                                    contentType = "pornhwadb-filter-panel",
+                                ) {
+                                    PornhwaDbFilterPanel(
+                                        characters = pornhwaDbState.characterFilterOptions,
+                                        tags = pornhwaDbState.tagFilterOptions,
+                                        selectedCharacterIds = pornhwaDbState.selectedCharacterIds,
+                                        selectedTagsNormalized = pornhwaDbState.selectedTagsNormalized,
+                                        expandAll = pornhwaDbState.expandAll,
+                                        showCharacterImages = pornhwaDbState.showCharacterImages,
+                                        isLoading = pornhwaDbState.isLoading,
+                                        isReaderOnly = pornhwaDbState.isReaderOnly,
+                                        errorMessage = pornhwaDbState.errorMessage,
+                                        filteredChapterCount = chapters.size,
+                                        totalChapterCount = state.processedChapters.size,
+                                        onToggleCharacter = pornhwaDbActions.onToggleCharacter,
+                                        onToggleTag = pornhwaDbActions.onToggleTag,
+                                        onClearFilters = pornhwaDbActions.onClearFilters,
+                                        onToggleExpandAll = pornhwaDbActions.onToggleExpandAll,
+                                        onToggleAvatars = pornhwaDbActions.onToggleAvatars,
+                                        onOpenCastSheet = pornhwaDbActions.onOpenCastSheet,
+                                        onRefresh = pornhwaDbActions.onRefresh,
+                                    )
+                                }
+                            }
+
                             item(
                                 key = MangaScreenItem.CHAPTER_HEADER,
                                 contentType = MangaScreenItem.CHAPTER_HEADER,
@@ -650,9 +742,18 @@ fun MangaScreenLargeImpl(
                                 ChapterHeader(
                                     enabled = !isAnySelected,
                                     chapterCount = chapters.size,
-                                    missingChapterCount = state.missingChapterCount,
+                                    missingChapterCount = if (pornhwaDbState.hasActiveFilter) 0 else state.missingChapterCount,
                                     onClick = onFilterButtonClicked,
                                 )
+                            }
+
+                            if (pornhwaDbState.hasActiveFilter && chapters.isEmpty() && pornhwaDbActions != null) {
+                                item(
+                                    key = "pornhwadb-empty-filtered",
+                                    contentType = "pornhwadb-empty-filtered",
+                                ) {
+                                    PornhwaDbEmptyFilteredChapters(onClearFilters = pornhwaDbActions.onClearFilters)
+                                }
                             }
 
                             sharedChapterItems(
@@ -667,6 +768,8 @@ fun MangaScreenLargeImpl(
                                 onChapterSelected = onChapterSelected,
                                 onChapterSwipe = onChapterSwipe,
                                 thumbnailRatio = state.chapterThumbnailRatio,
+                                pornhwaDbState = pornhwaDbState,
+                                pornhwaDbActions = pornhwaDbActions,
                             )
                         }
                     }
@@ -730,6 +833,8 @@ private fun LazyListScope.sharedChapterItems(
     onChapterSelected: (ChapterList.Item, Boolean, Boolean) -> Unit,
     onChapterSwipe: (ChapterList.Item, LibraryPreferences.ChapterSwipeAction) -> Unit,
     thumbnailRatio: Float,
+    pornhwaDbState: PornhwaDbUiState = PornhwaDbUiState(),
+    pornhwaDbActions: PornhwaDbActions? = null,
 ) {
     items(
         items = chapters,
@@ -748,6 +853,18 @@ private fun LazyListScope.sharedChapterItems(
                 MissingChapterCountListItem(count = item.count)
             }
             is ChapterList.Item -> {
+                val chapterScenes = if (pornhwaDbState.isLinked && pornhwaDbActions != null) {
+                    pornhwaDbState.scenesForChapter(item.chapter.chapterNumber)
+                } else {
+                    emptyList()
+                }
+                val chapterCharacters = if (chapterScenes.isNotEmpty()) {
+                    pornhwaDbState.charactersForChapter(item.chapter.chapterNumber)
+                } else {
+                    emptyList()
+                }
+                val isExpanded = chapterScenes.isNotEmpty() && pornhwaDbState.isChapterExpanded(item.id)
+
                 MangaChapterListItem(
                     title = if (manga.displayMode == Manga.CHAPTER_DISPLAY_NUMBER) {
                         stringResource(
@@ -803,11 +920,52 @@ private fun LazyListScope.sharedChapterItems(
                     onChapterSwipe = {
                         onChapterSwipe(item, it)
                     },
+                    trailingContent = pornhwaDbActions
+                        ?.takeIf { !isAnyChapterSelected && pornhwaDbState.showSceneBadges && chapterScenes.isNotEmpty() }
+                        ?.let { actions ->
+                            {
+                                PornhwaDbChapterAvatarStack(
+                                    characters = chapterCharacters,
+                                    expanded = isExpanded,
+                                    showCharacterImages = pornhwaDbState.showCharacterImages,
+                                    onClick = { actions.onToggleChapterExpanded(item.id) },
+                                )
+                            }
+                        },
+                    expandedContent = pornhwaDbActions
+                        ?.takeIf { !isAnyChapterSelected && chapterScenes.isNotEmpty() }
+                        ?.let { actions ->
+                            {
+                                PornhwaDbInlineSceneDetails(
+                                    chapterId = item.id,
+                                    expanded = isExpanded,
+                                    scenes = chapterScenes,
+                                    isUnread = !item.chapter.read,
+                                    blurUnread = pornhwaDbState.blurUnreadScenes,
+                                    showCharacterImages = pornhwaDbState.showCharacterImages,
+                                    selectedCharacterIds = pornhwaDbState.selectedCharacterIds,
+                                    selectedTagsNormalized = pornhwaDbState.selectedTagsNormalized,
+                                    onToggleCharacter = actions.onToggleCharacter,
+                                    onToggleTag = actions.onToggleTag,
+                                )
+                            }
+                        },
                 )
             }
         }
     }
 }
+
+data class PornhwaDbActions(
+    val onToggleCharacter: (Long) -> Unit,
+    val onToggleTag: (String) -> Unit,
+    val onClearFilters: () -> Unit,
+    val onToggleExpandAll: () -> Unit,
+    val onToggleChapterExpanded: (Long) -> Unit,
+    val onToggleAvatars: () -> Unit,
+    val onOpenCastSheet: () -> Unit,
+    val onRefresh: () -> Unit,
+)
 
 private fun onChapterItemClick(
     chapterItem: ChapterList.Item,

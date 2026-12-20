@@ -47,6 +47,7 @@ class NetworkHelper(
                 if (preferences.redactSensitiveHeaders.get()) {
                     redactHeader("Authorization")
                     redactHeader("Auth")
+                    redactHeader("X-API-Key")
                 }
             }
             builder.addNetworkInterceptor(httpLoggingInterceptor)

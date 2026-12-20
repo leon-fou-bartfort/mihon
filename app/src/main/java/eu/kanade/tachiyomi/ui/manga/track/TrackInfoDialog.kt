@@ -53,6 +53,7 @@ import eu.kanade.domain.track.interactor.RefreshTracks
 import eu.kanade.domain.track.model.toDbTrack
 import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.presentation.components.AdaptiveSheet
+import eu.kanade.presentation.track.PornhwaDbDetailsSheetContent
 import eu.kanade.presentation.track.TrackChapterSelector
 import eu.kanade.presentation.track.TrackDateSelector
 import eu.kanade.presentation.track.TrackInfoDialogHome
@@ -206,6 +207,9 @@ fun TrackInfoDialogHomeScreen(
         },
         onCopyLink = { context.copyTrackerLink(it) },
         onTogglePrivate = viewModel::togglePrivate,
+        onOpenTrackerDetails = { item ->
+            item.track?.let { navigator.push(PornhwaDbDetailsRoute(track = it)) }
+        },
     )
 }
 
@@ -1045,10 +1049,209 @@ fun TrackInfoDialog(
                     entry<TrackStatusSelectorRoute> { route ->
                         TrackStatusSelectorScreen(route.track, route.serviceId)
                     }
+                    entry<PornhwaDbDetailsRoute> { route ->
+                        PornhwaDbDetailsScreen(route.track)
+                    }
                 },
             )
         }
     }
+}
+
+@Serializable
+data class PornhwaDbDetailsRoute(
+    val track: Track,
+) : NavKey
+
+@Composable
+private fun PornhwaDbDetailsScreen(track: Track) {
+    val navigator = LocalNavigator.current
+    val viewModel = assistedMetroViewModel<PornhwaDbDetailsViewModel, PornhwaDbDetailsViewModel.Factory> {
+        create(track = track)
+    }
+    val state by viewModel.state.collectAsState()
+
+    PornhwaDbDetailsSheetContent(
+        title = track.title,
+        isLoading = state.isLoading,
+        isSaving = state.isSaving,
+        canWrite = state.canWrite,
+        hasLibraryRead = state.hasLibraryRead,
+        errorMessage = state.errorMessage,
+        favorited = state.favorited,
+        priority = state.priority,
+        notes = state.notes,
+        timesCompleted = state.timesCompleted,
+        onBack = navigator::pop,
+        onToggleFavorite = viewModel::toggleFavorite,
+        onPriorityChange = viewModel::setPriority,
+        onNotesChange = viewModel::setNotes,
+        onSaveExtras = { viewModel.saveExtras(onSaved = navigator::pop) },
+        onMarkCompleted = viewModel::markCompleted,
+        onRetry = viewModel::load,
+    )
+}
+
+@AssistedInject
+class PornhwaDbDetailsViewModel(
+    @Assisted private val track: Track,
+    private val context: Context,
+    private val trackerManager: TrackerManager,
+) : ViewModel() {
+
+    private val tracker = trackerManager.pornhwaDb
+
+    val state: StateFlow<State>
+        field = MutableStateFlow(
+            State(
+                hasLibraryRead = tracker.hasLibraryReadScope,
+                canWrite = tracker.hasLibraryWriteScope,
+            ),
+        )
+
+    @AssistedFactory
+    @ManualViewModelAssistedFactoryKey
+    @ContributesIntoMap(AppScope::class)
+    interface Factory : ManualViewModelAssistedFactory {
+        fun create(track: Track): PornhwaDbDetailsViewModel
+    }
+
+    init {
+        load()
+    }
+
+    fun load() {
+        if (!tracker.hasLibraryReadScope) return
+        viewModelScope.launch {
+            state.update { it.copy(isLoading = true, errorMessage = null) }
+            try {
+                val details = tracker.getRemoteDetails(track.remoteId)
+                if (details == null) {
+                    state.update {
+                        it.copy(
+                            isLoading = false,
+                            errorMessage = context.stringResource(MR.strings.pornhwadb_entry_not_found),
+                        )
+                    }
+                } else {
+                    state.update {
+                        it.copy(
+                            isLoading = false,
+                            remoteStatus = details.status,
+                            favorited = details.favorited,
+                            notes = details.notes,
+                            priority = details.priority,
+                            timesCompleted = details.timesCompleted,
+                        )
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                state.update { it.copy(isLoading = false, errorMessage = e.message ?: "Failed to load details") }
+            }
+        }
+    }
+
+    fun toggleFavorite(favorited: Boolean) {
+        if (!tracker.hasLibraryWriteScope) return
+        val previous = state.value.favorited
+        state.update { it.copy(favorited = favorited, isSaving = true) }
+        viewModelScope.launch {
+            try {
+                tracker.setFavorite(track.remoteId, favorited)
+                state.update { it.copy(isSaving = false) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                state.update { it.copy(favorited = previous, isSaving = false) }
+                withContext(Dispatchers.Main) { context.toast(e.message) }
+            }
+        }
+    }
+
+    fun setPriority(priority: Int?) {
+        state.update { it.copy(priority = priority) }
+    }
+
+    fun setNotes(notes: String) {
+        state.update { it.copy(notes = notes) }
+    }
+
+    fun saveExtras(onSaved: () -> Unit) {
+        if (!tracker.hasLibraryWriteScope) return
+        val current = state.value
+        state.update { it.copy(isSaving = true) }
+        viewModelScope.launch {
+            try {
+                val updated = tracker.updateNotesAndPriority(
+                    remoteId = track.remoteId,
+                    status = current.remoteStatus,
+                    notes = current.notes,
+                    priority = current.priority,
+                )
+                state.update {
+                    it.copy(
+                        isSaving = false,
+                        remoteStatus = updated.status,
+                        notes = updated.notes.orEmpty(),
+                        priority = updated.priority,
+                        timesCompleted = updated.timesCompleted,
+                    )
+                }
+                withContext(Dispatchers.Main) {
+                    context.toast(MR.strings.pornhwadb_saved)
+                    onSaved()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                state.update { it.copy(isSaving = false) }
+                withContext(Dispatchers.Main) { context.toast(e.message) }
+            }
+        }
+    }
+
+    fun markCompleted() {
+        if (!tracker.hasLibraryWriteScope) return
+        state.update { it.copy(isSaving = true) }
+        viewModelScope.launch {
+            try {
+                val updated = tracker.markCompletedRemote(track)
+                if (updated == null) {
+                    state.update { it.copy(isSaving = false) }
+                    return@launch
+                }
+                state.update {
+                    it.copy(
+                        isSaving = false,
+                        remoteStatus = updated.status,
+                        timesCompleted = updated.timesCompleted,
+                    )
+                }
+                withContext(Dispatchers.Main) { context.toast(MR.strings.pornhwadb_saved) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                state.update { it.copy(isSaving = false) }
+                withContext(Dispatchers.Main) { context.toast(e.message) }
+            }
+        }
+    }
+
+    @Immutable
+    data class State(
+        val isLoading: Boolean = false,
+        val isSaving: Boolean = false,
+        val hasLibraryRead: Boolean = false,
+        val canWrite: Boolean = false,
+        val errorMessage: String? = null,
+        val remoteStatus: String = "reading",
+        val favorited: Boolean = false,
+        val priority: Int? = null,
+        val notes: String = "",
+        val timesCompleted: Int = 0,
+    )
 }
 
 private val fade = fadeIn(tween(220, delayMillis = 90)) togetherWith fadeOut(tween(90))

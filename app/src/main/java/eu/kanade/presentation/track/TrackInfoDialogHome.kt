@@ -78,6 +78,7 @@ fun TrackInfoDialogHome(
     onRemoved: (TrackItem) -> Unit,
     onCopyLink: (TrackItem) -> Unit,
     onTogglePrivate: (TrackItem) -> Unit,
+    onOpenTrackerDetails: ((TrackItem) -> Unit)? = null,
 ) {
     Column(
         modifier = Modifier
@@ -129,6 +130,9 @@ fun TrackInfoDialogHome(
                     private = item.track.private,
                     onTogglePrivate = { onTogglePrivate(item) }
                         .takeIf { supportsPrivate },
+                    onOpenTrackerDetails = onOpenTrackerDetails
+                        ?.takeIf { item.tracker.id == eu.kanade.tachiyomi.data.track.pornhwadb.PornhwaDb.TRACKER_ID }
+                        ?.let { handler -> { handler(item) } },
                 )
             } else {
                 TrackInfoItemEmpty(
@@ -160,6 +164,7 @@ private fun TrackInfoItem(
     onCopyLink: () -> Unit,
     private: Boolean,
     onTogglePrivate: (() -> Unit)?,
+    onOpenTrackerDetails: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     Column {
@@ -217,6 +222,7 @@ private fun TrackInfoItem(
                 onCopyLink = onCopyLink,
                 private = private,
                 onTogglePrivate = onTogglePrivate,
+                onOpenTrackerDetails = onOpenTrackerDetails,
             )
         }
 
@@ -329,6 +335,7 @@ private fun TrackInfoItemMenu(
     onCopyLink: () -> Unit,
     private: Boolean,
     onTogglePrivate: (() -> Unit)?,
+    onOpenTrackerDetails: (() -> Unit)? = null,
 ) {
     var expanded by remember { mutableStateOf(false) }
     Box(modifier = Modifier.wrapContentSize(Alignment.TopStart)) {
@@ -356,6 +363,15 @@ private fun TrackInfoItemMenu(
                     expanded = false
                 },
             )
+            if (onOpenTrackerDetails != null) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(MR.strings.pornhwadb_details)) },
+                    onClick = {
+                        onOpenTrackerDetails()
+                        expanded = false
+                    },
+                )
+            }
             if (onTogglePrivate != null) {
                 DropdownMenuItem(
                     text = {

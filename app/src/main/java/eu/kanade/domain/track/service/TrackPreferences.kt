@@ -56,6 +56,27 @@ class TrackPreferences(
     )
     val mangabakaScoreType: Preference<String> = preferenceStore.getString("mangabaka_score_type", MangaBaka.STEP_1)
 
+    val pornhwaDbScopes: Preference<String> = preferenceStore.getString(
+        Preference.privateKey("pornhwadb_scopes"),
+        "",
+    )
+    val pornhwaDbPrivateByDefault: Preference<Boolean> = preferenceStore.getBoolean(
+        "pornhwadb_private_by_default",
+        true,
+    )
+    val pornhwaDbShowSceneBadges: Preference<Boolean> = preferenceStore.getBoolean(
+        "pornhwadb_show_scene_badges",
+        true,
+    )
+    val pornhwaDbShowCharacterImages: Preference<Boolean> = preferenceStore.getBoolean(
+        "pornhwadb_show_character_images",
+        false,
+    )
+    val pornhwaDbBlurUnreadScenes: Preference<Boolean> = preferenceStore.getBoolean(
+        "pornhwadb_blur_unread_scenes",
+        true,
+    )
+
     val autoUpdateTrack: Preference<Boolean> = preferenceStore.getBoolean("pref_auto_update_manga_sync_key", true)
 
     val autoUpdateTrackOnMarkRead: Preference<AutoTrackState> = preferenceStore.getEnum(

@@ -71,6 +71,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import dev.zacsweers.metro.Inject
 import eu.kanade.domain.base.BasePreferences
+import eu.kanade.presentation.manga.components.PornhwaDbReaderSceneSheet
 import eu.kanade.presentation.reader.DisplayRefreshHost
 import eu.kanade.presentation.reader.OrientationSelectDialog
 import eu.kanade.presentation.reader.ReaderContentOverlay
@@ -373,6 +374,25 @@ class ReaderActivity : BaseActivity() {
                             }
                         },
                     )
+                }
+                is ReaderViewModel.Dialog.PornhwaDbSceneInfo -> {
+                    val pornhwaDbState by viewModel.pornhwaDbState.collectAsState()
+                    val activeChapter = state.currentChapter?.chapter
+                    if (activeChapter != null) {
+                        PornhwaDbReaderSceneSheet(
+                            chapterId = activeChapter.id,
+                            chapterTitle = activeChapter.name,
+                            scenes = pornhwaDbState.scenesForChapter(activeChapter.chapterNumber),
+                            showCharacterImages = pornhwaDbState.showCharacterImages,
+                            isLoading = pornhwaDbState.isLoading,
+                            isReaderOnly = pornhwaDbState.isReaderOnly,
+                            errorMessage = pornhwaDbState.errorMessage,
+                            onRefresh = { viewModel.refreshPornhwaDbScenes(forceRefresh = true) },
+                            onDismissRequest = onDismissRequest,
+                        )
+                    } else {
+                        LaunchedEffect(Unit) { onDismissRequest() }
+                    }
                 }
                 null -> {}
             }
@@ -688,6 +708,7 @@ class ReaderActivity : BaseActivity() {
         val verticalNavigatorOnLeft by readerPreferences.verticalNavigatorOnLeft.collectAsState()
         val verticalNavigatorHeight by readerPreferences.verticalNavigatorHeight.collectAsState()
         val autoScroll by readerPreferences.autoScroll.collectAsState()
+        val pornhwaDbState by viewModel.pornhwaDbState.collectAsState()
 
         ReaderAppBars(
             visible = state.menuVisible,
@@ -750,6 +771,7 @@ class ReaderActivity : BaseActivity() {
                 menuToggleToast = toast(if (enabled) MR.strings.on else MR.strings.off)
             },
             onClickSettings = viewModel::openSettingsDialog,
+            onOpenSceneInfo = viewModel::openPornhwaDbSceneInfo.takeIf { pornhwaDbState.isLinked },
         )
     }
 

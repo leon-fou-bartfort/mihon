@@ -26,8 +26,10 @@ import eu.kanade.presentation.manga.ChapterSettingsDialog
 import eu.kanade.presentation.manga.DuplicateMangaDialog
 import eu.kanade.presentation.manga.EditCoverAction
 import eu.kanade.presentation.manga.MangaScreen
+import eu.kanade.presentation.manga.PornhwaDbActions
 import eu.kanade.presentation.manga.components.DeleteChaptersDialog
 import eu.kanade.presentation.manga.components.MangaCoverDialog
+import eu.kanade.presentation.manga.components.PornhwaDbCharactersSheet
 import eu.kanade.presentation.manga.components.ScanlatorFilterDialog
 import eu.kanade.presentation.manga.components.SetIntervalDialog
 import eu.kanade.presentation.more.settings.screen.SettingsTrackingScreen
@@ -86,6 +88,7 @@ fun MangaScreen(
         }
 
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val pornhwaDbState by viewModel.pornhwaDbState.collectAsStateWithLifecycle()
 
     if (state is MangaViewModel.State.Loading) {
         LoadingScreen()
@@ -105,6 +108,19 @@ fun MangaScreen(
                 logcat(LogPriority.ERROR, e) { "Failed to get manga URL" }
             }
         }
+    }
+
+    val pornhwaDbActions = remember(viewModel) {
+        PornhwaDbActions(
+            onToggleCharacter = viewModel::togglePornhwaDbCharacter,
+            onToggleTag = viewModel::togglePornhwaDbTag,
+            onClearFilters = viewModel::clearPornhwaDbFilters,
+            onToggleExpandAll = viewModel::togglePornhwaDbExpandAll,
+            onToggleChapterExpanded = viewModel::togglePornhwaDbChapterExpanded,
+            onToggleAvatars = viewModel::togglePornhwaDbCharacterImages,
+            onOpenCastSheet = viewModel::showPornhwaDbCharacters,
+            onRefresh = viewModel::refreshPornhwaDbMetadata,
+        )
     }
 
     MangaScreen(
@@ -177,6 +193,8 @@ fun MangaScreen(
         onChapterSelected = viewModel::toggleSelection,
         onAllChapterSelected = viewModel::toggleAllSelection,
         onInvertSelection = viewModel::invertSelection,
+        pornhwaDbState = pornhwaDbState,
+        pornhwaDbActions = pornhwaDbActions,
     )
 
     var showScanlatorsDialog by remember { mutableStateOf(false) }
@@ -298,6 +316,21 @@ fun MangaScreen(
                 onDismissRequest = onDismissRequest,
                 onValueChanged = { interval: Int -> viewModel.setFetchInterval(dialog.manga, interval) }
                     .takeIf { viewModel.isUpdateIntervalEnabled },
+            )
+        }
+        MangaViewModel.Dialog.PornhwaDbCharacters -> {
+            PornhwaDbCharactersSheet(
+                seriesTitle = successState.manga.title,
+                characters = pornhwaDbState.characters,
+                selectedCharacterIds = pornhwaDbState.selectedCharacterIds,
+                showCharacterImages = pornhwaDbState.showCharacterImages,
+                isLoading = pornhwaDbState.isLoading,
+                isReaderOnly = pornhwaDbState.isReaderOnly,
+                isCatalogueOnly = pornhwaDbState.isCatalogueOnly,
+                errorMessage = pornhwaDbState.errorMessage,
+                onSelectCharacter = viewModel::togglePornhwaDbCharacter,
+                onRefresh = viewModel::refreshPornhwaDbMetadata,
+                onDismissRequest = onDismissRequest,
             )
         }
     }

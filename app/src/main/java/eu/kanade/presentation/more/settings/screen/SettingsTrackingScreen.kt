@@ -20,6 +20,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
@@ -50,6 +51,7 @@ import eu.kanade.tachiyomi.data.track.comick.ComickApi
 import eu.kanade.tachiyomi.data.track.hikka.HikkaApi
 import eu.kanade.tachiyomi.data.track.mangabaka.MangaBakaApi
 import eu.kanade.tachiyomi.data.track.myanimelist.MyAnimeListApi
+import eu.kanade.tachiyomi.data.track.pornhwadb.PornhwaDbApi
 import eu.kanade.tachiyomi.data.track.shikimori.ShikimoriApi
 import eu.kanade.tachiyomi.util.system.openInBrowser
 import eu.kanade.tachiyomi.util.system.toast
@@ -88,6 +90,7 @@ data object SettingsTrackingScreen : SearchableSettings {
     @Composable
     override fun getPreferences(): List<Preference> {
         val context = LocalContext.current
+        val scope = rememberCoroutineScope()
         val trackPreferences = remember { context.appGraph.trackPreferences }
         val trackerManager = remember { context.appGraph.trackerManager }
         val sourceManager = remember { context.appGraph.sourceManager }
@@ -99,6 +102,14 @@ data object SettingsTrackingScreen : SearchableSettings {
                     TrackingLoginDialog(
                         tracker = tracker,
                         uNameStringRes = uNameStringRes,
+                        onDismissRequest = { dialog = null },
+                    )
+                }
+                is ApiKeyLoginDialog -> {
+                    TrackingApiKeyLoginDialog(
+                        tracker = tracker,
+                        hintStringRes = hintStringRes,
+                        settingsUrl = settingsUrl,
                         onDismissRequest = { dialog = null },
                     )
                 }
@@ -186,7 +197,50 @@ data object SettingsTrackingScreen : SearchableSettings {
                         login = { context.openInBrowser(ComickApi.authUrl(), forceDefaultBrowser = true) },
                         logout = { dialog = LogoutDialog(trackerManager.comick) },
                     ),
+                    Preference.PreferenceItem.TrackerPreference(
+                        tracker = trackerManager.pornhwaDb,
+                        login = {
+                            dialog = ApiKeyLoginDialog(
+                                tracker = trackerManager.pornhwaDb,
+                                hintStringRes = MR.strings.pornhwadb_api_key_hint,
+                                settingsUrl = "${PornhwaDbApi.WEB_BASE_URL}/profile?tab=settings&section=developer",
+                            )
+                        },
+                        logout = { dialog = LogoutDialog(trackerManager.pornhwaDb) },
+                    ),
                     Preference.PreferenceItem.InfoPreference(stringResource(MR.strings.tracking_info)),
+                ),
+            ),
+            Preference.PreferenceGroup(
+                title = trackerManager.pornhwaDb.name,
+                preferenceItems = listOf(
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = trackPreferences.pornhwaDbPrivateByDefault,
+                        title = stringResource(MR.strings.pornhwadb_private_by_default),
+                    ),
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = trackPreferences.pornhwaDbShowSceneBadges,
+                        title = stringResource(MR.strings.pornhwadb_show_scene_badges),
+                    ),
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = trackPreferences.pornhwaDbShowCharacterImages,
+                        title = stringResource(MR.strings.pornhwadb_show_character_images),
+                    ),
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = trackPreferences.pornhwaDbBlurUnreadScenes,
+                        title = stringResource(MR.strings.pornhwadb_blur_unread_scenes),
+                    ),
+                    Preference.PreferenceItem.TextPreference(
+                        title = stringResource(MR.strings.pornhwadb_clear_cache),
+                        onClick = {
+                            scope.launch(Dispatchers.IO) {
+                                trackerManager.pornhwaDb.clearMetadataCache()
+                                withContext(Dispatchers.Main) {
+                                    context.toast(MR.strings.pornhwadb_cache_cleared)
+                                }
+                            }
+                        },
+                    ),
                 ),
             ),
             Preference.PreferenceGroup(
@@ -306,6 +360,108 @@ data object SettingsTrackingScreen : SearchableSettings {
         )
     }
 
+    @Composable
+    private fun TrackingApiKeyLoginDialog(
+        tracker: Tracker,
+        hintStringRes: StringResource,
+        settingsUrl: String,
+        onDismissRequest: () -> Unit,
+    ) {
+        val context = LocalContext.current
+        val scope = rememberCoroutineScope()
+
+        val apiKey = rememberTextFieldState(tracker.getPassword())
+        var processing by remember { mutableStateOf(false) }
+        var inputError by remember { mutableStateOf(false) }
+
+        AlertDialog(
+            onDismissRequest = onDismissRequest,
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = stringResource(MR.strings.login_title, tracker.name),
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(onClick = onDismissRequest) {
+                        Icon(
+                            imageVector = MaterialSymbols.Rounded.Close,
+                            contentDescription = stringResource(MR.strings.action_close),
+                        )
+                    }
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = stringResource(hintStringRes),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+
+                    var hideKey by remember { mutableStateOf(true) }
+                    OutlinedSecureTextField(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .semantics { contentType = ContentType.Password },
+                        state = apiKey,
+                        label = { Text(text = stringResource(MR.strings.api_key)) },
+                        trailingIcon = {
+                            IconButton(onClick = { hideKey = !hideKey }) {
+                                Icon(
+                                    imageVector = if (hideKey) {
+                                        MaterialSymbols.RoundedFilled.Visibility
+                                    } else {
+                                        MaterialSymbols.RoundedFilled.VisibilityOff
+                                    },
+                                    contentDescription = null,
+                                )
+                            }
+                        },
+                        textObfuscationMode = if (hideKey) {
+                            TextObfuscationMode.Hidden
+                        } else {
+                            TextObfuscationMode.Visible
+                        },
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Password,
+                            imeAction = ImeAction.Done,
+                        ),
+                        isError = inputError && !processing,
+                    )
+
+                    TextButton(
+                        onClick = { context.openInBrowser(settingsUrl, forceDefaultBrowser = true) },
+                    ) {
+                        Text(text = stringResource(MR.strings.pornhwadb_open_settings))
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !processing && apiKey.text.isNotBlank(),
+                    onClick = {
+                        scope.launch(Dispatchers.IO) {
+                            processing = true
+                            val result = checkLogin(
+                                context = context,
+                                tracker = tracker,
+                                username = "api_key",
+                                password = apiKey.text.toString(),
+                            )
+                            inputError = !result
+                            if (result) onDismissRequest()
+                            processing = false
+                        }
+                    },
+                ) {
+                    val id = if (processing) MR.strings.logging_in else MR.strings.login
+                    Text(text = stringResource(id))
+                }
+            },
+        )
+    }
+
     private suspend fun checkLogin(
         context: Context,
         tracker: Tracker,
@@ -369,6 +525,12 @@ data object SettingsTrackingScreen : SearchableSettings {
 private data class LoginDialog(
     val tracker: Tracker,
     val uNameStringRes: StringResource,
+)
+
+private data class ApiKeyLoginDialog(
+    val tracker: Tracker,
+    val hintStringRes: StringResource,
+    val settingsUrl: String,
 )
 
 private data class LogoutDialog(

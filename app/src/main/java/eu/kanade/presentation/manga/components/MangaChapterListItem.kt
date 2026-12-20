@@ -71,6 +71,8 @@ fun MangaChapterListItem(
     onDownloadClick: ((ChapterDownloadAction) -> Unit)?,
     onChapterSwipe: (LibraryPreferences.ChapterSwipeAction) -> Unit,
     modifier: Modifier = Modifier,
+    trailingContent: (@Composable () -> Unit)? = null,
+    expandedContent: (@Composable () -> Unit)? = null,
 ) {
     val start = getSwipeAction(
         action = chapterSwipeStartAction,
@@ -96,20 +98,22 @@ fun MangaChapterListItem(
         swipeThreshold = swipeActionThreshold,
         backgroundUntilSwipeThreshold = MaterialTheme.colorScheme.surfaceContainerLowest,
     ) {
-        Row(
-            modifier = modifier
-                .selectedBackground(selected)
-                .combinedClickable(
-                    onClick = onClick,
-                    onLongClick = onLongClick,
-                )
-                .padding(
-                    start = 16.dp,
-                    top = if (thumbnail != null) 4.dp else 12.dp,
-                    end = 8.dp,
-                    bottom = if (thumbnail != null) 4.dp else 12.dp,
-                ),
+        Column(
+            modifier = modifier.selectedBackground(selected),
         ) {
+            Row(
+                modifier = Modifier
+                    .combinedClickable(
+                        onClick = onClick,
+                        onLongClick = onLongClick,
+                    )
+                    .padding(
+                        start = 16.dp,
+                        top = if (thumbnail != null) 4.dp else 12.dp,
+                        end = 8.dp,
+                        bottom = if (thumbnail != null) 4.dp else 12.dp,
+                    ),
+            ) {
             if (thumbnail != null) {
                 AsyncImage(
                     model = thumbnail,
@@ -200,6 +204,17 @@ fun MangaChapterListItem(
                 }
             }
 
+            if (trailingContent != null) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.CenterVertically)
+                        .padding(start = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    trailingContent()
+                }
+            }
+
             ChapterDownloadIndicator(
                 enabled = downloadIndicatorEnabled,
                 modifier = Modifier.padding(start = 4.dp),
@@ -207,6 +222,9 @@ fun MangaChapterListItem(
                 downloadProgressProvider = downloadProgressProvider,
                 onClick = { onDownloadClick?.invoke(it) },
             )
+            }
+
+            expandedContent?.invoke()
         }
     }
 }

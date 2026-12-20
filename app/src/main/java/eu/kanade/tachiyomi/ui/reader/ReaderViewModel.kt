@@ -32,6 +32,10 @@ import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.data.saver.Image
 import eu.kanade.tachiyomi.data.saver.ImageSaver
 import eu.kanade.tachiyomi.data.saver.Location
+import eu.kanade.tachiyomi.data.track.TrackerManager
+import eu.kanade.tachiyomi.data.track.pornhwadb.PornhwaDb
+import eu.kanade.tachiyomi.data.track.pornhwadb.dto.PornhwaDbChapterScene
+import eu.kanade.tachiyomi.data.track.pornhwadb.matchScenesForChapter
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.online.HttpSource
@@ -60,7 +64,17 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.stateIn
+import tachiyomi.domain.track.interactor.GetTracks
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -114,6 +128,8 @@ class ReaderViewModel(
     private val downloadPreferences: DownloadPreferences,
     private val trackPreferences: TrackPreferences,
     private val trackChapter: TrackChapter,
+    private val trackerManager: TrackerManager,
+    private val getTracks: GetTracks,
     private val getManga: GetManga,
     private val getChaptersByMangaId: GetChaptersByMangaId,
     private val getNextChapters: GetNextChapters,
@@ -153,6 +169,72 @@ class ReaderViewModel(
 
     private val eventChannel = Channel<Event>()
     val eventFlow = eventChannel.receiveAsFlow()
+
+    private val pornhwaDbLoading = MutableStateFlow(false)
+    private val pornhwaDbError = MutableStateFlow<String?>(null)
+
+    private val pornhwaDbRemoteId = combine(
+        getTracks.subscribe(mangaId).catch { logcat(LogPriority.ERROR, it) },
+        trackerManager.pornhwaDb.isLoggedInFlow,
+    ) { mangaTracks, isLoggedIn ->
+        if (!isLoggedIn || mangaId == -1L) return@combine null
+        mangaTracks.firstOrNull { it.trackerId == PornhwaDb.TRACKER_ID }?.remoteId
+    }.distinctUntilChanged()
+
+    val pornhwaDbState: StateFlow<ReaderPornhwaDbState> = pornhwaDbRemoteId
+        .flatMapLatest { remoteId ->
+            if (remoteId == null) {
+                flow { emit(ReaderPornhwaDbState()) }
+            } else {
+                combine(
+                    trackerManager.pornhwaDb.observeMetadata(remoteId),
+                    pornhwaDbLoading,
+                    pornhwaDbError,
+                    trackPreferences.pornhwaDbShowCharacterImages.changes(),
+                ) { metadata, isLoading, errorMessage, showImages ->
+                    ReaderPornhwaDbState(
+                        isLinked = true,
+                        remoteId = remoteId,
+                        scenes = metadata?.scenes.orEmpty(),
+                        isReaderOnly = metadata?.readerOnly == true,
+                        isLoading = isLoading,
+                        errorMessage = errorMessage,
+                        showCharacterImages = showImages,
+                    )
+                }
+            }
+        }
+        .flowOn(Dispatchers.IO)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), ReaderPornhwaDbState())
+
+    fun openPornhwaDbSceneInfo() {
+        mutableState.update { it.copy(dialog = Dialog.PornhwaDbSceneInfo) }
+        val remoteId = pornhwaDbState.value.remoteId ?: return
+        if (pornhwaDbState.value.scenes.isEmpty() && !pornhwaDbState.value.isReaderOnly) {
+            refreshPornhwaDbScenes(remoteId = remoteId, forceRefresh = false)
+        }
+    }
+
+    fun refreshPornhwaDbScenes(
+        remoteId: Long? = pornhwaDbState.value.remoteId,
+        forceRefresh: Boolean = true,
+    ) {
+        val id = remoteId ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            pornhwaDbLoading.value = true
+            pornhwaDbError.value = null
+            try {
+                val _ = trackerManager.pornhwaDb.fetchMetadata(remoteId = id, forceRefresh = forceRefresh)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logcat(LogPriority.WARN) { "PornhwaDB reader fetch failed: ${e.javaClass.simpleName}" }
+                pornhwaDbError.value = e.message ?: "Failed to load scene info"
+            } finally {
+                pornhwaDbLoading.value = false
+            }
+        }
+    }
 
     /**
      * The manga loaded in the reader. It can be null when instantiated for a short time.
@@ -1116,6 +1198,23 @@ class ReaderViewModel(
         data object ReadingModeSelect : Dialog
         data object OrientationModeSelect : Dialog
         data class PageActions(val page: ReaderPage) : Dialog
+        data object PornhwaDbSceneInfo : Dialog
+    }
+
+    @Immutable
+    data class ReaderPornhwaDbState(
+        val isLinked: Boolean = false,
+        val remoteId: Long? = null,
+        val scenes: List<PornhwaDbChapterScene> = emptyList(),
+        val isReaderOnly: Boolean = false,
+        val isLoading: Boolean = false,
+        val errorMessage: String? = null,
+        val showCharacterImages: Boolean = false,
+    ) {
+        fun scenesForChapter(chapterNumber: Double): List<PornhwaDbChapterScene> {
+            if (!isLinked || scenes.isEmpty()) return emptyList()
+            return matchScenesForChapter(chapterNumber, scenes)
+        }
     }
 
     sealed interface Event {

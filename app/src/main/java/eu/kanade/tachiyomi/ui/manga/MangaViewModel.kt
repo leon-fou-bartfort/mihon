@@ -45,6 +45,16 @@ import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.data.track.EnhancedTracker
 import eu.kanade.tachiyomi.data.track.TrackerManager
+import eu.kanade.tachiyomi.data.track.pornhwadb.CharacterFilterOption
+import eu.kanade.tachiyomi.data.track.pornhwadb.PornhwaDb
+import eu.kanade.tachiyomi.data.track.pornhwadb.TagFilterOption
+import eu.kanade.tachiyomi.data.track.pornhwadb.buildCharacterFilterOptions
+import eu.kanade.tachiyomi.data.track.pornhwadb.buildSceneIndexByChapter
+import eu.kanade.tachiyomi.data.track.pornhwadb.buildTagFilterOptions
+import eu.kanade.tachiyomi.data.track.pornhwadb.chapterMatchesPornhwaDbFilters
+import eu.kanade.tachiyomi.data.track.pornhwadb.dto.PornhwaDbChapterScene
+import eu.kanade.tachiyomi.data.track.pornhwadb.dto.PornhwaDbCharacter
+import eu.kanade.tachiyomi.data.track.pornhwadb.uniqueCharactersInScenes
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.getNameForMangaInfo
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
@@ -67,6 +77,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
@@ -119,7 +130,7 @@ class MangaViewModel(
     private val basePreferences: BasePreferences,
     private val sourcePreferences: SourcePreferences,
     private val libraryPreferences: LibraryPreferences,
-    trackPreferences: TrackPreferences,
+    private val trackPreferences: TrackPreferences,
     readerPreferences: ReaderPreferences,
     private val trackerManager: TrackerManager,
     private val trackChapter: TrackChapter,
@@ -306,7 +317,108 @@ class MangaViewModel(
         .flowOn(Dispatchers.IO)
         .stateIn(viewModelScope + subscriberGate, subscriberGate.whileSubscribed(5.seconds), State.Loading)
 
+    private val pornhwaDbLoading = MutableStateFlow(false)
+    private val pornhwaDbError = MutableStateFlow<String?>(null)
+    private val pornhwaDbSelectedCharacterIds = MutableStateFlow(emptySet<Long>())
+    private val pornhwaDbSelectedTags = MutableStateFlow(emptySet<String>())
+    private val pornhwaDbExpandAll = MutableStateFlow(false)
+    private val pornhwaDbExpandedChapterIds = MutableStateFlow(emptySet<Long>())
+    private val pornhwaDbCollapsedChapterIds = MutableStateFlow(emptySet<Long>())
+
+    private val pornhwaDbRemoteId = combine(
+        getTracks.subscribe(mangaId).catch { logcat(LogPriority.ERROR, it) },
+        trackerManager.pornhwaDb.isLoggedInFlow,
+    ) { mangaTracks, isLoggedIn ->
+        if (!isLoggedIn) return@combine null
+        mangaTracks.firstOrNull { it.trackerId == PornhwaDb.TRACKER_ID }?.remoteId
+    }
+        .distinctUntilChanged()
+
+    private val mangaChapterNumbers = mangaAndChapters
+        .map { it.chapters.mapTo(HashSet()) { item -> item.chapter.chapterNumber } }
+        .distinctUntilChanged()
+
+    private val pornhwaDbPrefs = combine(
+        trackPreferences.pornhwaDbShowSceneBadges.changes(),
+        trackPreferences.pornhwaDbShowCharacterImages.changes(),
+        trackPreferences.pornhwaDbBlurUnreadScenes.changes(),
+        ::Triple,
+    )
+
+    private val pornhwaDbInteraction = combine(
+        pornhwaDbSelectedCharacterIds,
+        pornhwaDbSelectedTags,
+        pornhwaDbExpandAll,
+        pornhwaDbExpandedChapterIds,
+        pornhwaDbCollapsedChapterIds,
+    ) { charIds, tags, expandAll, expandedIds, collapsedIds ->
+        PornhwaDbInteractionState(
+            selectedCharacterIds = charIds,
+            selectedTagsNormalized = tags,
+            expandAll = expandAll,
+            expandedChapterIds = expandedIds,
+            collapsedChapterIds = collapsedIds,
+        )
+    }
+
+    val pornhwaDbState: StateFlow<PornhwaDbUiState> = pornhwaDbRemoteId
+        .flatMapLatest { remoteId ->
+            if (remoteId == null) {
+                flow { emit(PornhwaDbUiState()) }
+            } else {
+                combine(
+                    trackerManager.pornhwaDb.observeMetadata(remoteId),
+                    mangaChapterNumbers,
+                    combine(pornhwaDbLoading, pornhwaDbError, ::Pair),
+                    pornhwaDbPrefs,
+                    pornhwaDbInteraction,
+                ) { metadata, chapterNumbers, (isLoading, errorMessage), (showBadges, showImages, blurUnread), interaction ->
+                    val scenes = metadata?.scenes.orEmpty()
+                    val allCharacters = metadata?.characters.orEmpty()
+                    val sceneIndex = buildSceneIndexByChapter(chapterNumbers, scenes)
+                    val charactersByChapter = sceneIndex.mapValues { (_, list) -> uniqueCharactersInScenes(list) }
+                    val characterOptions = buildCharacterFilterOptions(sceneIndex, allCharacters)
+                    val tagOptions = buildTagFilterOptions(sceneIndex)
+                    val validCharIds = characterOptions.mapTo(HashSet()) { it.character.id }
+                    val validTags = tagOptions.mapTo(HashSet()) { it.normalized }
+
+                    PornhwaDbUiState(
+                        isLinked = true,
+                        remoteId = remoteId,
+                        scenes = scenes,
+                        characters = allCharacters,
+                        sceneIndex = sceneIndex,
+                        charactersByChapter = charactersByChapter,
+                        characterFilterOptions = characterOptions,
+                        tagFilterOptions = tagOptions,
+                        selectedCharacterIds = interaction.selectedCharacterIds.intersect(validCharIds),
+                        selectedTagsNormalized = interaction.selectedTagsNormalized.intersect(validTags),
+                        expandAll = interaction.expandAll,
+                        expandedChapterIds = interaction.expandedChapterIds,
+                        collapsedChapterIds = interaction.collapsedChapterIds,
+                        isReaderOnly = metadata?.readerOnly == true,
+                        isCatalogueOnly = trackerManager.pornhwaDb.isCatalogueOnly,
+                        isLoading = isLoading,
+                        errorMessage = errorMessage,
+                        showSceneBadges = showBadges,
+                        showCharacterImages = showImages,
+                        blurUnreadScenes = blurUnread,
+                    )
+                }
+            }
+        }
+        .flowOn(Dispatchers.IO)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), PornhwaDbUiState())
+
     init {
+        viewModelScope.launch(Dispatchers.IO) {
+            pornhwaDbRemoteId.collect { remoteId ->
+                clearPornhwaDbFilters()
+                if (remoteId != null) {
+                    fetchPornhwaDbMetadata(remoteId = remoteId, forceRefresh = false)
+                }
+            }
+        }
         viewModelScope.launch(Dispatchers.Default) {
             downloadManager.statusFlow()
                 .filter { it.manga.id == mangaId }
@@ -1076,10 +1188,80 @@ class MangaViewModel(
         data object RemoveFromLibrary : Dialog
         data object SettingsSheet : Dialog
         data object FullCover : Dialog
+        data object PornhwaDbCharacters : Dialog
     }
 
     fun dismissDialog() {
         dialog.value = null
+    }
+
+    fun showPornhwaDbCharacters() {
+        dialog.value = Dialog.PornhwaDbCharacters
+    }
+
+    fun togglePornhwaDbCharacter(characterId: Long) {
+        pornhwaDbSelectedCharacterIds.update { current ->
+            if (characterId in current) current - characterId else current + characterId
+        }
+    }
+
+    fun togglePornhwaDbTag(normalizedTag: String) {
+        val key = normalizedTag.trim().lowercase()
+        if (key.isEmpty()) return
+        pornhwaDbSelectedTags.update { current ->
+            if (key in current) current - key else current + key
+        }
+    }
+
+    fun clearPornhwaDbFilters() {
+        pornhwaDbSelectedCharacterIds.value = emptySet()
+        pornhwaDbSelectedTags.value = emptySet()
+    }
+
+    fun togglePornhwaDbExpandAll() {
+        val next = !pornhwaDbExpandAll.value
+        pornhwaDbExpandAll.value = next
+        pornhwaDbExpandedChapterIds.value = emptySet()
+        pornhwaDbCollapsedChapterIds.value = emptySet()
+    }
+
+    fun togglePornhwaDbChapterExpanded(chapterId: Long) {
+        if (pornhwaDbExpandAll.value) {
+            pornhwaDbCollapsedChapterIds.update { current ->
+                if (chapterId in current) current - chapterId else current + chapterId
+            }
+        } else {
+            pornhwaDbExpandedChapterIds.update { current ->
+                if (chapterId in current) current - chapterId else current + chapterId
+            }
+        }
+    }
+
+    fun togglePornhwaDbCharacterImages() {
+        val pref = trackPreferences.pornhwaDbShowCharacterImages
+        pref.set(!pref.get())
+    }
+
+    fun refreshPornhwaDbMetadata() {
+        val remoteId = pornhwaDbState.value.remoteId ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            fetchPornhwaDbMetadata(remoteId = remoteId, forceRefresh = true)
+        }
+    }
+
+    private suspend fun fetchPornhwaDbMetadata(remoteId: Long, forceRefresh: Boolean) {
+        pornhwaDbLoading.value = true
+        pornhwaDbError.value = null
+        try {
+            val _ = trackerManager.pornhwaDb.fetchMetadata(remoteId = remoteId, forceRefresh = forceRefresh)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logcat(LogPriority.WARN) { "PornhwaDB metadata fetch failed: ${e.javaClass.simpleName}" }
+            pornhwaDbError.value = e.message ?: "Failed to load PornhwaDB metadata"
+        } finally {
+            pornhwaDbLoading.value = false
+        }
     }
 
     fun showDeleteChapterDialog(chapters: List<Chapter>) {
@@ -1215,6 +1397,67 @@ class MangaViewModel(
                     .filter { applyFilter(downloadedFilter) { it.isDownloaded || isLocalManga } }
                     .sortedWith { (chapter1), (chapter2) -> chapterSort(chapter1, chapter2) }
             }
+        }
+    }
+}
+
+private data class PornhwaDbInteractionState(
+    val selectedCharacterIds: Set<Long>,
+    val selectedTagsNormalized: Set<String>,
+    val expandAll: Boolean,
+    val expandedChapterIds: Set<Long>,
+    val collapsedChapterIds: Set<Long>,
+)
+
+@Immutable
+data class PornhwaDbUiState(
+    val isLinked: Boolean = false,
+    val remoteId: Long? = null,
+    val scenes: List<PornhwaDbChapterScene> = emptyList(),
+    val characters: List<PornhwaDbCharacter> = emptyList(),
+    val sceneIndex: Map<Double, List<PornhwaDbChapterScene>> = emptyMap(),
+    val charactersByChapter: Map<Double, List<PornhwaDbCharacter>> = emptyMap(),
+    val characterFilterOptions: List<CharacterFilterOption> = emptyList(),
+    val tagFilterOptions: List<TagFilterOption> = emptyList(),
+    val selectedCharacterIds: Set<Long> = emptySet(),
+    val selectedTagsNormalized: Set<String> = emptySet(),
+    val expandAll: Boolean = false,
+    val expandedChapterIds: Set<Long> = emptySet(),
+    val collapsedChapterIds: Set<Long> = emptySet(),
+    val isReaderOnly: Boolean = false,
+    val isCatalogueOnly: Boolean = false,
+    val isLoading: Boolean = false,
+    val errorMessage: String? = null,
+    val showSceneBadges: Boolean = true,
+    val showCharacterImages: Boolean = false,
+    val blurUnreadScenes: Boolean = true,
+) {
+    val hasActiveFilter: Boolean
+        get() = selectedCharacterIds.isNotEmpty() || selectedTagsNormalized.isNotEmpty()
+
+    fun scenesForChapter(chapterNumber: Double): List<PornhwaDbChapterScene> {
+        if (!isLinked || sceneIndex.isEmpty()) return emptyList()
+        return sceneIndex[chapterNumber].orEmpty()
+    }
+
+    fun charactersForChapter(chapterNumber: Double): List<PornhwaDbCharacter> {
+        return charactersByChapter[chapterNumber].orEmpty()
+    }
+
+    fun matchesChapter(chapterNumber: Double): Boolean {
+        if (!isLinked || !hasActiveFilter) return true
+        return chapterMatchesPornhwaDbFilters(
+            scenes = sceneIndex[chapterNumber].orEmpty(),
+            selectedCharacterIds = selectedCharacterIds,
+            selectedTagsNormalized = selectedTagsNormalized,
+        )
+    }
+
+    fun isChapterExpanded(chapterId: Long): Boolean {
+        return if (expandAll) {
+            chapterId !in collapsedChapterIds
+        } else {
+            chapterId in expandedChapterIds
         }
     }
 }
