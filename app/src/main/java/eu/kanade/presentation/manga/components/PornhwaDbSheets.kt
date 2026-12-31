@@ -1206,7 +1206,7 @@ fun PornhwaDbReaderSceneSheet(
 }
 
 @Composable
-private fun AttributionFooter() {
+internal fun AttributionFooter() {
     val context = LocalContext.current
     Box(
         modifier = Modifier.fillMaxWidth(),

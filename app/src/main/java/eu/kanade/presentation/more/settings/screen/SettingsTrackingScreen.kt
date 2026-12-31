@@ -60,6 +60,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import mihon.app.di.appGraph
+import mihon.core.navigation.LocalNavigator
+import mihon.core.navigation.PornhwaDbDiscoverRoute
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.automirroredrounded.Help
 import mihon.icons.materialsymbols.rounded.Close
@@ -90,6 +92,7 @@ data object SettingsTrackingScreen : SearchableSettings {
     @Composable
     override fun getPreferences(): List<Preference> {
         val context = LocalContext.current
+        val navigator = LocalNavigator.current
         val scope = rememberCoroutineScope()
         val trackPreferences = remember { context.appGraph.trackPreferences }
         val trackerManager = remember { context.appGraph.trackerManager }
@@ -229,6 +232,10 @@ data object SettingsTrackingScreen : SearchableSettings {
                     Preference.PreferenceItem.SwitchPreference(
                         preference = trackPreferences.pornhwaDbBlurUnreadScenes,
                         title = stringResource(MR.strings.pornhwadb_blur_unread_scenes),
+                    ),
+                    Preference.PreferenceItem.TextPreference(
+                        title = stringResource(MR.strings.pornhwadb_discover),
+                        onClick = { navigator.push(PornhwaDbDiscoverRoute) },
                     ),
                     Preference.PreferenceItem.TextPreference(
                         title = stringResource(MR.strings.pornhwadb_clear_cache),

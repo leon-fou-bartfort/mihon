@@ -442,6 +442,21 @@ class PornhwaDbUtilsTest {
         loggerCalled shouldBe false
     }
 
+    @Test
+    fun `joinCsvWithinLimit deduplicates and never slices tags mid-word`() {
+        joinCsvWithinLimit(listOf("Blowjob", "blowjob", "  ", "Creampie", "Office"), 16) shouldBe "Blowjob,Creampie"
+        joinCsvWithinLimit(listOf("Blowjob", "Creampie"), 10) shouldBe "Blowjob"
+        joinCsvWithinLimit(listOf("LongTagName"), 4) shouldBe ""
+    }
+
+    @Test
+    fun `case-insensitive tag set helpers match and toggle cleanly`() {
+        val tags = setOf("Blowjob", "Office")
+        tags.containsIgnoreCase("blowjob") shouldBe true
+        tags.toggleIgnoreCase("BLOWJOB") shouldBe setOf("Office")
+        tags.toggleIgnoreCase("Drama") shouldBe setOf("Blowjob", "Office", "Drama")
+    }
+
     private fun fakeClient(handler: (Request) -> Response): OkHttpClient {
         return OkHttpClient.Builder()
             .addInterceptor { chain -> handler(chain.request()) }

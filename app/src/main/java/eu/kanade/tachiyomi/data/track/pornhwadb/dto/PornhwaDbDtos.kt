@@ -155,3 +155,125 @@ data class PornhwaDbCachedSeriesMetadata(
         const val CURRENT_SCHEMA_VERSION = 1
     }
 }
+
+@Serializable
+data class PornhwaDbChapterTag(
+    val name: String,
+    val count: Int = 0,
+    val synonyms: List<String> = emptyList(),
+)
+
+@Serializable
+data class PornhwaDbSceneSearchPornhwa(
+    val id: Long,
+    val title: String = "",
+    val slug: String = "",
+    val coverImage: String? = null,
+    val status: String? = null,
+    val averageRating: Double? = null,
+    val updatedAt: String? = null,
+)
+
+@Serializable
+data class PornhwaDbSceneSearchItem(
+    val chapter: PornhwaDbChapterScene,
+    val pornhwa: PornhwaDbSceneSearchPornhwa,
+)
+
+@Serializable
+data class PornhwaDbTagGroups(
+    val genre: List<String> = emptyList(),
+    val character: List<String> = emptyList(),
+    val chapter: List<String> = emptyList(),
+)
+
+@Serializable
+data class PornhwaDbSeriesRef(
+    val id: Long,
+    val title: String = "",
+    val slug: String = "",
+    val coverImage: String? = null,
+)
+
+@Serializable
+data class PornhwaDbCharacterSearchItem(
+    val id: Long,
+    val name: String,
+    val image: String? = null,
+    val role: String? = null,
+    val tags: List<String> = emptyList(),
+    val alternativeNames: List<String> = emptyList(),
+    val description: String? = null,
+    val pornhwaId: Long? = null,
+    val pornhwaSlug: String? = null,
+    val pornhwaTitle: String? = null,
+    val pornhwa: PornhwaDbSeriesRef? = null,
+) {
+    val resolvedSeriesId: Long?
+        get() = pornhwaId ?: pornhwa?.id
+
+    val resolvedSeriesTitle: String
+        get() = pornhwaTitle?.takeIf { it.isNotBlank() } ?: pornhwa?.title.orEmpty()
+
+    val resolvedSeriesSlug: String
+        get() = pornhwaSlug?.takeIf { it.isNotBlank() } ?: pornhwa?.slug.orEmpty()
+}
+
+data class PornhwaDbTagOption(
+    val name: String,
+    val count: Int? = null,
+)
+
+enum class PornhwaDbDiscoverFeed(val path: String?) {
+    ALL(null),
+    TRENDING("/discover/trending"),
+    TOP_RATED("/discover/top-rated"),
+    RECENTLY_UPDATED("/discover/recently-updated"),
+    NEW("/discover/new"),
+    RANDOM("/discover/random"),
+}
+
+data class PornhwaDbSeriesFilter(
+    val statuses: Set<String> = emptySet(),
+    val orientation: String? = null,
+    val includedTags: Set<String> = emptySet(),
+    val excludedTags: Set<String> = emptySet(),
+    val tagMode: String = "all",
+    val characterTags: Set<String> = emptySet(),
+    val characterTagMode: String = "all",
+    val minRating: Double? = null,
+    val minChapters: Int? = null,
+    val yearFrom: Int? = null,
+    val yearTo: Int? = null,
+    val sort: String = "average_rating",
+    val order: String = "desc",
+) {
+    val activeFilterCount: Int
+        get() = listOf(
+            statuses.isNotEmpty(),
+            !orientation.isNullOrBlank(),
+            includedTags.isNotEmpty(),
+            excludedTags.isNotEmpty(),
+            characterTags.isNotEmpty(),
+            minRating != null,
+            minChapters != null,
+            yearFrom != null || yearTo != null,
+        ).count { it }
+}
+
+data class PornhwaDbSceneFilter(
+    val tags: Set<String> = emptySet(),
+    val tagMode: String = "all",
+    val characterTags: Set<String> = emptySet(),
+    val statuses: Set<String> = emptySet(),
+    val minRating: Double? = null,
+    val sort: String = "default",
+) {
+    val activeFilterCount: Int
+        get() = listOf(
+            tags.isNotEmpty(),
+            characterTags.isNotEmpty(),
+            statuses.isNotEmpty(),
+            minRating != null,
+        ).count { it }
+}

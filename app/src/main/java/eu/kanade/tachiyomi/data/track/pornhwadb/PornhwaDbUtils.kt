@@ -254,3 +254,43 @@ fun chapterMatchesPornhwaDbFilters(
 
     return true
 }
+
+/**
+ * Joins trimmed, non-empty, case-insensitively deduplicated values with commas while
+ * never exceeding [maxLength] and never slicing an item mid-word.
+ */
+fun joinCsvWithinLimit(items: Collection<String>, maxLength: Int): String {
+    if (maxLength <= 0 || items.isEmpty()) return ""
+    val seen = HashSet<String>()
+    val result = StringBuilder()
+    for (raw in items) {
+        val clean = raw.trim()
+        if (clean.isEmpty() || !seen.add(clean.lowercase())) continue
+        val extra = if (result.isEmpty()) clean.length else clean.length + 1
+        if (result.length + extra > maxLength) break
+        if (result.isNotEmpty()) result.append(',')
+        result.append(clean)
+    }
+    return result.toString()
+}
+
+fun Set<String>.containsIgnoreCase(tag: String): Boolean {
+    val target = tag.trim()
+    if (target.isEmpty()) return false
+    return any { it.equals(target, ignoreCase = true) }
+}
+
+fun Set<String>.removeIgnoreCase(tag: String): Set<String> {
+    val target = tag.trim()
+    return filterNot { it.equals(target, ignoreCase = true) }.toSet()
+}
+
+fun Set<String>.toggleIgnoreCase(tag: String): Set<String> {
+    val target = tag.trim()
+    if (target.isEmpty()) return this
+    return if (containsIgnoreCase(target)) {
+        removeIgnoreCase(target)
+    } else {
+        this + target
+    }
+}

@@ -12,14 +12,17 @@ import eu.kanade.tachiyomi.data.track.DeletableTracker
 import eu.kanade.tachiyomi.data.track.TrackerDependencies
 import eu.kanade.tachiyomi.data.track.model.TrackSearch
 import eu.kanade.tachiyomi.data.track.pornhwadb.dto.PornhwaDbCachedSeriesMetadata
+import eu.kanade.tachiyomi.data.track.pornhwadb.dto.PornhwaDbTagGroups
+import eu.kanade.tachiyomi.data.track.pornhwadb.dto.PornhwaDbTagOption
 import eu.kanade.tachiyomi.data.track.pornhwadb.dto.PornhwaDbTrackingEntry
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import logcat.LogPriority
-import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.i18n.MR
 import tachiyomi.domain.track.model.Track as DomainTrack
@@ -56,6 +59,11 @@ class PornhwaDb(
             activeApiKeyProvider = ::getPassword,
         )
     }
+
+    private val tagCacheMutex = Mutex()
+    private var cachedTagGroups: PornhwaDbTagGroups? = null
+    private var cachedChapterTags: List<PornhwaDbTagOption>? = null
+    private var tagCacheGeneration: Long = 0L
 
     override val supportsReadingDates: Boolean = true
     override val supportsPrivateTracking: Boolean = true
@@ -237,8 +245,8 @@ class PornhwaDb(
             return track
         }
 
-        val entry = api.getTrackingEntry(track.remote_id)
-            ?: throw Exception(context.stringResource(MR.strings.pornhwadb_entry_not_found))
+        val entry =
+            api.getTrackingEntry(track.remote_id) ?: throw Exception("Series not found in PornhwaDB tracking list")
         applyTrackingEntry(track, entry)
         val rating = api.getRating(track.remote_id)
         track.score = rating?.pendingRating ?: rating?.rating ?: 0.0
@@ -272,6 +280,7 @@ class PornhwaDb(
         if (oldKeyHash != newKeyHash) {
             api.clearEtags()
             metadataCache.clear()
+            clearTagCache()
         }
 
         when (result) {
@@ -310,6 +319,37 @@ class PornhwaDb(
         trackPreferences.trackDisplayUsername(this).delete()
         api.clearEtags()
         metadataCache.clear()
+        clearTagCache()
+    }
+
+    suspend fun getTagGroups(forceRefresh: Boolean = false): PornhwaDbTagGroups = tagCacheMutex.withLock {
+        if (!forceRefresh) {
+            cachedTagGroups?.let { return it }
+        }
+        val gen = tagCacheGeneration
+        val fetched = api.fetchTagGroups()
+        if (gen == tagCacheGeneration) {
+            cachedTagGroups = fetched
+        }
+        return fetched
+    }
+
+    suspend fun getChapterTags(forceRefresh: Boolean = false): List<PornhwaDbTagOption> = tagCacheMutex.withLock {
+        if (!forceRefresh) {
+            cachedChapterTags?.let { return it }
+        }
+        val gen = tagCacheGeneration
+        val fetched = api.fetchChapterTags()
+        if (gen == tagCacheGeneration) {
+            cachedChapterTags = fetched
+        }
+        return fetched
+    }
+
+    private fun clearTagCache() {
+        tagCacheGeneration++
+        cachedTagGroups = null
+        cachedChapterTags = null
     }
 
     fun observeMetadata(remoteId: Long): StateFlow<PornhwaDbCachedSeriesMetadata?> {

@@ -29,6 +29,8 @@ import eu.kanade.tachiyomi.ui.browse.extension.details.SourcePreferencesScreen
 import eu.kanade.tachiyomi.ui.browse.migration.manga.MigrateMangaScreen
 import eu.kanade.tachiyomi.ui.browse.migration.search.MigrateSearchScreen
 import eu.kanade.tachiyomi.ui.browse.migration.search.MigrateSourceSearchScreen
+import eu.kanade.tachiyomi.ui.browse.pornhwadb.PornhwaDbDiscoverScreen
+import eu.kanade.tachiyomi.ui.browse.pornhwadb.PornhwaDbSeriesScreen
 import eu.kanade.tachiyomi.ui.browse.source.SourcesFilterScreen
 import eu.kanade.tachiyomi.ui.browse.source.browse.BrowseSourceScreen
 import eu.kanade.tachiyomi.ui.browse.source.globalsearch.GlobalSearchScreen
@@ -116,6 +118,16 @@ fun EntryProviderScope<NavKey>.appEntries() {
     }
     entry<SourcesFilterRoute> {
         SourcesFilterScreen()
+    }
+    entry<PornhwaDbDiscoverRoute> {
+        PornhwaDbDiscoverScreen()
+    }
+    entry<PornhwaDbSeriesRoute> { route ->
+        PornhwaDbSeriesScreen(
+            remoteId = route.remoteId,
+            initialTitle = route.title,
+            initialSlug = route.slug,
+        )
     }
     entry<SourcePreferencesRoute> { route ->
         SourcePreferencesScreen(route.sourceId)

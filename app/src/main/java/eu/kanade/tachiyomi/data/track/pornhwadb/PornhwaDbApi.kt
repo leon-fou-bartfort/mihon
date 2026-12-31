@@ -3,7 +3,10 @@ package eu.kanade.tachiyomi.data.track.pornhwadb
 import eu.kanade.tachiyomi.data.database.models.Track
 import eu.kanade.tachiyomi.data.track.model.TrackSearch
 import eu.kanade.tachiyomi.data.track.pornhwadb.dto.PornhwaDbChapterScene
+import eu.kanade.tachiyomi.data.track.pornhwadb.dto.PornhwaDbChapterTag
 import eu.kanade.tachiyomi.data.track.pornhwadb.dto.PornhwaDbCharacter
+import eu.kanade.tachiyomi.data.track.pornhwadb.dto.PornhwaDbCharacterSearchItem
+import eu.kanade.tachiyomi.data.track.pornhwadb.dto.PornhwaDbDiscoverFeed
 import eu.kanade.tachiyomi.data.track.pornhwadb.dto.PornhwaDbEnvelope
 import eu.kanade.tachiyomi.data.track.pornhwadb.dto.PornhwaDbErrorResponse
 import eu.kanade.tachiyomi.data.track.pornhwadb.dto.PornhwaDbFavoriteState
@@ -11,7 +14,12 @@ import eu.kanade.tachiyomi.data.track.pornhwadb.dto.PornhwaDbMe
 import eu.kanade.tachiyomi.data.track.pornhwadb.dto.PornhwaDbPaginatedEnvelope
 import eu.kanade.tachiyomi.data.track.pornhwadb.dto.PornhwaDbRatingState
 import eu.kanade.tachiyomi.data.track.pornhwadb.dto.PornhwaDbRatingWriteResult
+import eu.kanade.tachiyomi.data.track.pornhwadb.dto.PornhwaDbSceneFilter
+import eu.kanade.tachiyomi.data.track.pornhwadb.dto.PornhwaDbSceneSearchItem
 import eu.kanade.tachiyomi.data.track.pornhwadb.dto.PornhwaDbSeries
+import eu.kanade.tachiyomi.data.track.pornhwadb.dto.PornhwaDbSeriesFilter
+import eu.kanade.tachiyomi.data.track.pornhwadb.dto.PornhwaDbTagGroups
+import eu.kanade.tachiyomi.data.track.pornhwadb.dto.PornhwaDbTagOption
 import eu.kanade.tachiyomi.data.track.pornhwadb.dto.PornhwaDbTrackingEntry
 import eu.kanade.tachiyomi.network.DELETE
 import eu.kanade.tachiyomi.network.GET
@@ -111,16 +119,170 @@ class PornhwaDbApi(
     }
 
     suspend fun search(query: String): List<TrackSearch> = withContext(Dispatchers.IO) {
-        val url = "$API_BASE_URL/pornhwa".toHttpUrl().newBuilder()
-            .addQueryParameter("search", query.take(200))
-            .addQueryParameter("limit", "20")
-            .addQueryParameter("fields", SEARCH_FIELDS)
-            .build()
-            .toString()
-
-        executeWithRetry<PornhwaDbPaginatedEnvelope<PornhwaDbSeries>>(GET(url))
+        browseSeries(query = query, page = 1, limit = 20)
             .data
             .map(::toTrackSearch)
+    }
+
+    suspend fun browseSeries(
+        query: String? = null,
+        filter: PornhwaDbSeriesFilter = PornhwaDbSeriesFilter(),
+        page: Int = 1,
+        limit: Int = 20,
+    ): PornhwaDbPaginatedEnvelope<PornhwaDbSeries> = withContext(Dispatchers.IO) {
+        val builder = "$API_BASE_URL/pornhwa".toHttpUrl().newBuilder()
+            .addQueryParameter("page", page.coerceAtLeast(1).toString())
+            .addQueryParameter("limit", limit.coerceIn(1, 50).toString())
+            .addQueryParameter("fields", SEARCH_FIELDS)
+            .addQueryParameter("sort", filter.sort)
+            .addQueryParameter("order", filter.order)
+
+        val trimmed = query?.trim().orEmpty()
+        if (trimmed.isNotEmpty()) {
+            builder.addQueryParameter("search", trimmed.take(200))
+        }
+        if (filter.statuses.isNotEmpty()) {
+            val csv = joinCsvWithinLimit(filter.statuses, MAX_STATUS_CSV_LENGTH)
+            if (csv.isNotEmpty()) builder.addQueryParameter("status", csv)
+        }
+        filter.orientation?.takeIf { it.isNotBlank() }?.let {
+            builder.addQueryParameter("orientation", it)
+        }
+        if (filter.includedTags.isNotEmpty()) {
+            val csv = joinCsvWithinLimit(filter.includedTags, MAX_SERIES_TAG_CSV_LENGTH)
+            if (csv.isNotEmpty()) {
+                builder.addQueryParameter("tags", csv)
+                builder.addQueryParameter("tagMode", filter.tagMode)
+            }
+        }
+        if (filter.excludedTags.isNotEmpty()) {
+            val csv = joinCsvWithinLimit(filter.excludedTags, MAX_SERIES_TAG_CSV_LENGTH)
+            if (csv.isNotEmpty()) builder.addQueryParameter("excludedTags", csv)
+        }
+        if (filter.characterTags.isNotEmpty()) {
+            val csv = joinCsvWithinLimit(filter.characterTags, MAX_SERIES_TAG_CSV_LENGTH)
+            if (csv.isNotEmpty()) {
+                builder.addQueryParameter("characterTags", csv)
+                builder.addQueryParameter("characterTagMode", filter.characterTagMode)
+            }
+        }
+        filter.minRating?.let {
+            builder.addQueryParameter("minRating", it.toString())
+        }
+        filter.minChapters?.let {
+            builder.addQueryParameter("totalChapters[gte]", it.toString())
+        }
+        filter.yearFrom?.let {
+            builder.addQueryParameter("releaseYear[gte]", it.toString())
+        }
+        filter.yearTo?.let {
+            builder.addQueryParameter("releaseYear[lte]", it.toString())
+        }
+
+        executeWithRetry(GET(builder.build().toString()))
+    }
+
+    suspend fun fetchDiscoverFeed(
+        feed: PornhwaDbDiscoverFeed,
+        page: Int = 1,
+        limit: Int = 20,
+    ): PornhwaDbPaginatedEnvelope<PornhwaDbSeries> = withContext(Dispatchers.IO) {
+        val path = feed.path ?: return@withContext browseSeries(page = page, limit = limit)
+        val builder = "$API_BASE_URL$path".toHttpUrl().newBuilder()
+        if (feed == PornhwaDbDiscoverFeed.RANDOM) {
+            // /discover/random uses `count` (1..10), not `limit` or `page`
+            builder.addQueryParameter("count", limit.coerceIn(1, 10).toString())
+        } else {
+            builder.addQueryParameter("page", page.coerceAtLeast(1).toString())
+            builder.addQueryParameter("limit", limit.coerceIn(1, 50).toString())
+        }
+        executeWithRetry(GET(builder.build().toString()))
+    }
+
+    suspend fun getSimilarSeries(
+        remoteId: Long,
+        limit: Int = 12,
+    ): List<PornhwaDbSeries> = withContext(Dispatchers.IO) {
+        try {
+            val url = "$API_BASE_URL/pornhwa/$remoteId/similar".toHttpUrl().newBuilder()
+                .addQueryParameter("limit", limit.coerceIn(1, 50).toString())
+                .build()
+                .toString()
+            executeWithRetry<PornhwaDbPaginatedEnvelope<PornhwaDbSeries>>(GET(url)).data
+        } catch (e: PornhwaDbApiException) {
+            if (e.isNotFound) emptyList() else throw e
+        }
+    }
+
+    suspend fun searchScenes(
+        filter: PornhwaDbSceneFilter,
+        page: Int = 1,
+        limit: Int = 20,
+    ): PornhwaDbPaginatedEnvelope<PornhwaDbSceneSearchItem> = withContext(Dispatchers.IO) {
+        val builder = "$API_BASE_URL/chapters/search".toHttpUrl().newBuilder()
+            .addQueryParameter("page", page.coerceAtLeast(1).toString())
+            .addQueryParameter("limit", limit.coerceIn(1, 50).toString())
+
+        if (filter.tags.isNotEmpty()) {
+            val csv = joinCsvWithinLimit(filter.tags, MAX_SCENE_TAG_CSV_LENGTH)
+            if (csv.isNotEmpty()) {
+                builder.addQueryParameter("tags", csv)
+                builder.addQueryParameter("tagMode", filter.tagMode)
+            }
+        }
+        if (filter.characterTags.isNotEmpty()) {
+            val csv = joinCsvWithinLimit(filter.characterTags, MAX_SCENE_TAG_CSV_LENGTH)
+            if (csv.isNotEmpty()) builder.addQueryParameter("characterTags", csv)
+        }
+        if (filter.statuses.isNotEmpty()) {
+            val csv = joinCsvWithinLimit(filter.statuses, MAX_STATUS_CSV_LENGTH)
+            if (csv.isNotEmpty()) builder.addQueryParameter("status", csv)
+        }
+        filter.minRating?.let {
+            builder.addQueryParameter("minRating", it.toString())
+        }
+        if (filter.sort != "default") {
+            builder.addQueryParameter("sort", filter.sort)
+        }
+
+        executeWithRetry(GET(builder.build().toString()))
+    }
+
+    suspend fun searchCharacters(
+        name: String? = null,
+        tags: Set<String> = emptySet(),
+        page: Int = 1,
+        limit: Int = 20,
+    ): PornhwaDbPaginatedEnvelope<PornhwaDbCharacterSearchItem> = withContext(Dispatchers.IO) {
+        val builder = "$API_BASE_URL/characters".toHttpUrl().newBuilder()
+            .addQueryParameter("page", page.coerceAtLeast(1).toString())
+            .addQueryParameter("limit", limit.coerceIn(1, 50).toString())
+
+        val trimmed = name?.trim().orEmpty()
+        if (trimmed.isNotEmpty()) {
+            builder.addQueryParameter("name", trimmed.take(200))
+        }
+        if (tags.isNotEmpty()) {
+            val csv = joinCsvWithinLimit(tags, MAX_SERIES_TAG_CSV_LENGTH)
+            if (csv.isNotEmpty()) builder.addQueryParameter("tags", csv)
+        }
+        executeWithRetry(GET(builder.build().toString()))
+    }
+
+    suspend fun fetchTagGroups(): PornhwaDbTagGroups = withContext(Dispatchers.IO) {
+        executeWithRetry<PornhwaDbEnvelope<PornhwaDbTagGroups>>(GET("$API_BASE_URL/tags")).data
+    }
+
+    suspend fun fetchChapterTags(): List<PornhwaDbTagOption> = withContext(Dispatchers.IO) {
+        executeWithRetry<PornhwaDbEnvelope<List<PornhwaDbChapterTag>>>(GET("$API_BASE_URL/chapters/tags"))
+            .data
+            .map { PornhwaDbTagOption(name = it.name.trim(), count = it.count) }
+            .filter { it.name.isNotEmpty() }
+            .distinctBy { it.name.lowercase() }
+            .sortedWith(
+                compareByDescending<PornhwaDbTagOption> { it.count ?: -1 }
+                    .thenBy { it.name.lowercase() },
+            )
     }
 
     suspend fun getSeriesDetails(remoteId: Long): PornhwaDbSeries? = withContext(Dispatchers.IO) {
@@ -578,12 +740,14 @@ class PornhwaDbApi(
         private val JSON_MEDIA_TYPE = APP_JSON.toMediaType()
 
         private const val SEARCH_FIELDS =
-            "id,title,slug,coverImage,status,description,artists,authors," +
-                "releaseYear,releaseMonth,genreTags,averageRating,totalChapters"
+            "id,title,slug,coverImage,status,description,artists,authors,releaseYear,releaseMonth,genreTags,averageRating,totalChapters"
         private const val DETAIL_FIELDS = SEARCH_FIELDS
 
         private const val MAX_SCENE_PAGES = 10
         private const val MAX_RATE_LIMIT_ATTEMPTS = 2
         private const val MAX_INLINE_RETRY_SECONDS = 15L
+        private const val MAX_STATUS_CSV_LENGTH = 128
+        private const val MAX_SCENE_TAG_CSV_LENGTH = 500
+        private const val MAX_SERIES_TAG_CSV_LENGTH = 2000
     }
 }

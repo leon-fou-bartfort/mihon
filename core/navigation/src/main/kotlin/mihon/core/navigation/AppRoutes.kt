@@ -81,6 +81,16 @@ data class MigrationListRoute(
 data object SourcesFilterRoute : NavKey
 
 @Serializable
+data object PornhwaDbDiscoverRoute : NavKey
+
+@Serializable
+data class PornhwaDbSeriesRoute(
+    val remoteId: Long,
+    val title: String = "",
+    val slug: String = "",
+) : NavKey
+
+@Serializable
 data class SourcePreferencesRoute(val sourceId: Long) : NavKey
 
 @Serializable

@@ -14,8 +14,10 @@ import kotlinx.coroutines.launch
 import mihon.core.navigation.BrowseSourceRoute
 import mihon.core.navigation.GlobalSearchRoute
 import mihon.core.navigation.LocalNavigator
+import mihon.core.navigation.PornhwaDbDiscoverRoute
 import mihon.core.navigation.SourcesFilterRoute
 import mihon.icons.materialsymbols.MaterialSymbols
+import mihon.icons.materialsymbols.rounded.Explore
 import mihon.icons.materialsymbols.rounded.FilterList
 import mihon.icons.materialsymbols.rounded.TravelExplore
 import tachiyomi.i18n.MR
@@ -29,18 +31,31 @@ fun sourcesTab(): TabContent {
 
     return TabContent(
         titleRes = MR.strings.label_sources,
-        actions = listOf(
-            AppBar.Action(
-                title = stringResource(MR.strings.action_global_search),
-                icon = MaterialSymbols.Rounded.TravelExplore,
-                onClick = { navigator.push(GlobalSearchRoute()) },
-            ),
-            AppBar.Action(
-                title = stringResource(MR.strings.action_filter),
-                icon = MaterialSymbols.Rounded.FilterList,
-                onClick = { navigator.push(SourcesFilterRoute) },
-            ),
-        ),
+        actions = buildList {
+            if (state.showPornhwaDbBrowse) {
+                add(
+                    AppBar.Action(
+                        title = stringResource(MR.strings.pornhwadb_discover),
+                        icon = MaterialSymbols.Rounded.Explore,
+                        onClick = { navigator.push(PornhwaDbDiscoverRoute) },
+                    ),
+                )
+            }
+            add(
+                AppBar.Action(
+                    title = stringResource(MR.strings.action_global_search),
+                    icon = MaterialSymbols.Rounded.TravelExplore,
+                    onClick = { navigator.push(GlobalSearchRoute()) },
+                ),
+            )
+            add(
+                AppBar.Action(
+                    title = stringResource(MR.strings.action_filter),
+                    icon = MaterialSymbols.Rounded.FilterList,
+                    onClick = { navigator.push(SourcesFilterRoute) },
+                ),
+            )
+        },
         content = { contentPadding, snackbarHostState ->
             SourcesScreen(
                 state = state,

@@ -11,7 +11,9 @@ import dev.zacsweers.metrox.viewmodel.ViewModelKey
 import eu.kanade.domain.source.interactor.GetEnabledSources
 import eu.kanade.domain.source.interactor.ToggleSource
 import eu.kanade.domain.source.interactor.ToggleSourcePin
+import eu.kanade.domain.track.service.TrackPreferences
 import eu.kanade.presentation.browse.SourceUiModel
+import eu.kanade.tachiyomi.data.track.pornhwadb.PornhwaDb
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,6 +24,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -39,6 +42,8 @@ class SourcesViewModel(
     private val getEnabledSources: GetEnabledSources,
     private val toggleSource: ToggleSource,
     private val toggleSourcePin: ToggleSourcePin,
+    private val pornhwaDb: PornhwaDb,
+    trackPreferences: TrackPreferences,
 ) : ViewModel() {
 
     private val _events = Channel<Event>(Int.MAX_VALUE)
@@ -53,11 +58,21 @@ class SourcesViewModel(
         }
         .map(::toSourceUiModels)
 
+    private val pornhwaDbLoggedIn = trackPreferences.trackPassword(pornhwaDb).changes()
+        .map { it.isNotBlank() }
+        .onStart { emit(pornhwaDb.isLoggedIn) }
+
     val state: StateFlow<State> = combine(
         enabledSources,
         dialog,
-    ) { items, dialog ->
-        State(dialog = dialog, isLoading = false, items = items)
+        pornhwaDbLoggedIn,
+    ) { items, dialog, showPornhwaDb ->
+        State(
+            dialog = dialog,
+            isLoading = false,
+            items = items,
+            showPornhwaDbBrowse = showPornhwaDb,
+        )
     }
         .flowOn(Dispatchers.IO)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5.seconds), State())
@@ -120,6 +135,7 @@ class SourcesViewModel(
         val dialog: Dialog? = null,
         val isLoading: Boolean = true,
         val items: List<SourceUiModel> = listOf(),
+        val showPornhwaDbBrowse: Boolean = false,
     ) {
         val isEmpty = items.isEmpty()
     }
