@@ -281,7 +281,14 @@ class PornhwaDbDiscoverViewModel(
     }
 
     fun applySceneFilter(filter: PornhwaDbSceneFilter) {
-        _state.update { it.copy(sceneFilter = filter, showFilterSheet = false) }
+        _state.update {
+            it.copy(
+                sceneFilter = filter,
+                quickSceneTags = emptySet(),
+                sceneSearchQuery = null,
+                showFilterSheet = false,
+            )
+        }
         loadScenes(page = 1, append = false)
     }
 

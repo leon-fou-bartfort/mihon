@@ -263,7 +263,7 @@ fun PornhwaDbDiscoverScreen() {
                 onDismiss = viewModel::closeFilterSheet,
             )
             DiscoverTab.SCENES -> PornhwaDbSceneFilterSheet(
-                initialFilter = state.sceneFilter,
+                initialFilter = state.effectiveSceneFilter,
                 availableTags = state.availableSceneTags,
                 availableCharacterTags = state.availableCharacterTags,
                 isLoadingTags = state.isLoadingSceneTags,
