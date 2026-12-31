@@ -47,6 +47,8 @@ class PornhwaDbDiscoverViewModel(
     val state: StateFlow<State> = _state.asStateFlow()
 
     private var fetchJob: Job? = null
+    private var tagGroupsLoaded = false
+    private var chapterTagsLoaded = false
 
     init {
         if (pornhwaDb.isLoggedIn) {
@@ -67,8 +69,15 @@ class PornhwaDbDiscoverViewModel(
             refresh()
         } else if (!loggedIn) {
             fetchJob?.cancel()
+            tagGroupsLoaded = false
+            chapterTagsLoaded = false
             _state.update {
                 it.copy(
+                    selectedFeed = PornhwaDbDiscoverFeed.ALL,
+                    seriesFilter = PornhwaDbSeriesFilter(),
+                    sceneFilter = PornhwaDbSceneFilter(),
+                    quickSceneTags = emptySet(),
+                    characterTags = emptySet(),
                     seriesSearchQuery = null,
                     sceneSearchQuery = null,
                     characterSearchQuery = null,
@@ -332,7 +341,7 @@ class PornhwaDbDiscoverViewModel(
 
     private fun ensureTagGroupsLoaded() {
         val current = _state.value
-        if (current.availableSeriesTags.isNotEmpty() || current.isLoadingSeriesTags || !pornhwaDb.isLoggedIn) return
+        if (tagGroupsLoaded || current.isLoadingSeriesTags || !pornhwaDb.isLoggedIn) return
         viewModelScope.launch {
             _state.update { it.copy(isLoadingSeriesTags = true) }
             val groups = runCatching { pornhwaDb.getTagGroups() }
@@ -340,22 +349,11 @@ class PornhwaDbDiscoverViewModel(
                     logcat(LogPriority.WARN) { "getTagGroups failed: ${e::class.simpleName}" }
                 }
                 .getOrNull()
-            val genreTags = groups?.genre.orEmpty()
-                .map { it.trim() }
-                .filter { it.isNotEmpty() }
-                .distinctBy { it.lowercase() }
-                .sortedBy { it.lowercase() }
-                .map { PornhwaDbTagOption(name = it) }
-            val charTags = groups?.character.orEmpty()
-                .map { it.trim() }
-                .filter { it.isNotEmpty() }
-                .distinctBy { it.lowercase() }
-                .sortedBy { it.lowercase() }
-                .map { PornhwaDbTagOption(name = it) }
+            if (groups != null) tagGroupsLoaded = true
             _state.update {
                 it.copy(
-                    availableSeriesTags = genreTags,
-                    availableCharacterTags = charTags,
+                    availableSeriesTags = normalizeTagOptions(groups?.genre.orEmpty()),
+                    availableCharacterTags = normalizeTagOptions(groups?.character.orEmpty()),
                     isLoadingSeriesTags = false,
                 )
             }
@@ -364,16 +362,30 @@ class PornhwaDbDiscoverViewModel(
 
     private fun ensureSceneTagsLoaded() {
         val current = _state.value
-        if (current.availableSceneTags.isNotEmpty() || current.isLoadingSceneTags || !pornhwaDb.isLoggedIn) return
+        if (chapterTagsLoaded || current.isLoadingSceneTags || !pornhwaDb.isLoggedIn) return
         viewModelScope.launch {
             _state.update { it.copy(isLoadingSceneTags = true) }
-            val loaded = runCatching { pornhwaDb.getChapterTags() }
+            val outcome = runCatching { pornhwaDb.getChapterTags() }
                 .onFailure { e ->
                     logcat(LogPriority.WARN) { "getChapterTags failed: ${e::class.simpleName}" }
                 }
-                .getOrDefault(emptyList())
-            _state.update { it.copy(availableSceneTags = loaded, isLoadingSceneTags = false) }
+            if (outcome.isSuccess) chapterTagsLoaded = true
+            _state.update {
+                it.copy(
+                    availableSceneTags = outcome.getOrDefault(emptyList()),
+                    isLoadingSceneTags = false,
+                )
+            }
         }
+    }
+
+    private fun normalizeTagOptions(raw: List<String>): List<PornhwaDbTagOption> {
+        return raw
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinctBy { it.lowercase() }
+            .sortedBy { it.lowercase() }
+            .map { PornhwaDbTagOption(name = it) }
     }
 
     private fun loadSeries(page: Int, append: Boolean) {

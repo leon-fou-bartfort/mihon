@@ -149,7 +149,11 @@ fun PornhwaDbSeriesScreen(
                 item(key = "empty-filtered") {
                     PornhwaDbEmptyFilteredChapters(onClearFilters = viewModel::clearFilters)
                 }
-            } else if (!state.isLoadingMetadata && !state.isReaderOnly && state.allRows.isEmpty()) {
+            } else if (!state.isLoadingMetadata &&
+                !state.isReaderOnly &&
+                state.errorMessage == null &&
+                state.allRows.isEmpty()
+            ) {
                 item(key = "no-scenes") {
                     Text(
                         text = stringResource(MR.strings.pornhwadb_no_catalogue_scenes),

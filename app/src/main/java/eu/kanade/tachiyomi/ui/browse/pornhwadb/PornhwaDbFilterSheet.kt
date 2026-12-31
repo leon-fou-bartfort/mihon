@@ -246,7 +246,8 @@ fun PornhwaDbSeriesFilterSheet(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 } else {
-                    val query = tagSearch.trim().lowercase()
+                    val rawQuery = tagSearch.trim()
+                    val query = rawQuery.lowercase()
                     val (displayTags, totalMatching) = remember(
                         availableTags,
                         query,
@@ -264,6 +265,11 @@ fun PornhwaDbSeriesFilterSheet(
                         }
                         matching.take(MAX_VISIBLE_TAGS) to matching.size
                     }
+                    val hasExactMatch = rawQuery.isNotEmpty() && (
+                        availableTags.any { it.name.equals(rawQuery, ignoreCase = true) } ||
+                            draft.includedTags.containsIgnoreCase(rawQuery) ||
+                            draft.excludedTags.containsIgnoreCase(rawQuery)
+                        )
                     if (totalMatching > displayTags.size) {
                         Text(
                             text = stringResource(
@@ -279,6 +285,18 @@ fun PornhwaDbSeriesFilterSheet(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
+                        if (rawQuery.isNotEmpty() && !hasExactMatch) {
+                            FilterChip(
+                                selected = false,
+                                onClick = {
+                                    draft = draft.copy(
+                                        includedTags = draft.includedTags.removeIgnoreCase(rawQuery) + rawQuery,
+                                    )
+                                    tagSearch = ""
+                                },
+                                label = { Text(stringResource(MR.strings.pornhwadb_add_custom_tag, rawQuery)) },
+                            )
+                        }
                         displayTags.forEach { option ->
                             val included = draft.includedTags.containsIgnoreCase(option.name)
                             val excluded = draft.excludedTags.containsIgnoreCase(option.name)
@@ -328,8 +346,8 @@ fun PornhwaDbSeriesFilterSheet(
             SheetFooter(
                 onDismiss = onDismiss,
                 onApply = {
-                    val rawFrom = yearFromText.toIntOrNull()
-                    val rawTo = yearToText.toIntOrNull()
+                    val rawFrom = yearFromText.toIntOrNull()?.takeIf { it in 1000..9999 }
+                    val rawTo = yearToText.toIntOrNull()?.takeIf { it in 1000..9999 }
                     val (yearFrom, yearTo) = if (rawFrom != null && rawTo != null && rawFrom > rawTo) {
                         rawTo to rawFrom
                     } else {

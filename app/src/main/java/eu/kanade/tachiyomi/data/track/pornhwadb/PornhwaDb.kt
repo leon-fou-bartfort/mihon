@@ -25,6 +25,7 @@ import kotlinx.serialization.json.Json
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.i18n.MR
+import java.util.concurrent.atomic.AtomicLong
 import tachiyomi.domain.track.model.Track as DomainTrack
 
 @Inject
@@ -61,9 +62,13 @@ class PornhwaDb(
     }
 
     private val tagCacheMutex = Mutex()
+    private val tagCacheGeneration = AtomicLong(0L)
+
+    @Volatile
     private var cachedTagGroups: PornhwaDbTagGroups? = null
+
+    @Volatile
     private var cachedChapterTags: List<PornhwaDbTagOption>? = null
-    private var tagCacheGeneration: Long = 0L
 
     override val supportsReadingDates: Boolean = true
     override val supportsPrivateTracking: Boolean = true
@@ -326,9 +331,9 @@ class PornhwaDb(
         if (!forceRefresh) {
             cachedTagGroups?.let { return it }
         }
-        val gen = tagCacheGeneration
+        val gen = tagCacheGeneration.get()
         val fetched = api.fetchTagGroups()
-        if (gen == tagCacheGeneration) {
+        if (gen == tagCacheGeneration.get()) {
             cachedTagGroups = fetched
         }
         return fetched
@@ -338,16 +343,16 @@ class PornhwaDb(
         if (!forceRefresh) {
             cachedChapterTags?.let { return it }
         }
-        val gen = tagCacheGeneration
+        val gen = tagCacheGeneration.get()
         val fetched = api.fetchChapterTags()
-        if (gen == tagCacheGeneration) {
+        if (gen == tagCacheGeneration.get()) {
             cachedChapterTags = fetched
         }
         return fetched
     }
 
     private fun clearTagCache() {
-        tagCacheGeneration++
+        tagCacheGeneration.incrementAndGet()
         cachedTagGroups = null
         cachedChapterTags = null
     }
