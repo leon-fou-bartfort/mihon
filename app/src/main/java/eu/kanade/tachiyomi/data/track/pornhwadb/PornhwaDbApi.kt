@@ -25,10 +25,10 @@ import eu.kanade.tachiyomi.network.DELETE
 import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.POST
 import eu.kanade.tachiyomi.network.PUT
-import eu.kanade.tachiyomi.util.lang.toLocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -412,17 +412,20 @@ class PornhwaDbApi(
         preserveTrackPrivate: Boolean = false,
     ): PornhwaDbTrackingEntry = withContext(Dispatchers.IO) {
         val remoteId = track.remote_id
+        val timeZone = TimeZoneContext.System.currentTimeZone()
         val bodyJson = buildJsonObject {
             put("status", track.toPornhwaDbApiStatus())
             val chapter = track.last_chapter_read.toInt().coerceIn(0, 10_000)
             put("currentChapter", chapter)
-            if (track.started_reading_date > 0L) {
-                put("startedAt", track.started_reading_date.toLocalDate().toString())
+            val startedAt = track.started_reading_date?.toLocalDate(timeZone)?.toString()
+            if (startedAt != null) {
+                put("startedAt", startedAt)
             } else if (!isCreate) {
                 put("startedAt", null as String?)
             }
-            if (track.finished_reading_date > 0L) {
-                put("finishedAt", track.finished_reading_date.toLocalDate().toString())
+            val finishedAt = track.finished_reading_date?.toLocalDate(timeZone)?.toString()
+            if (finishedAt != null) {
+                put("finishedAt", finishedAt)
             } else if (!isCreate) {
                 put("finishedAt", null as String?)
             }

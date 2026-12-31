@@ -4,8 +4,7 @@ import eu.kanade.tachiyomi.data.database.models.Track
 import eu.kanade.tachiyomi.data.track.pornhwadb.dto.PornhwaDbChapterScene
 import eu.kanade.tachiyomi.data.track.pornhwadb.dto.PornhwaDbCharacter
 import kotlinx.datetime.LocalDate
-import kotlinx.datetime.TimeZone
-import kotlinx.datetime.atStartOfDayIn
+import tachiyomi.domain.track.model.TrackDate
 import java.security.MessageDigest
 import kotlin.math.floor
 
@@ -31,13 +30,11 @@ internal fun String.toPornhwaDbTrackStatus(): Long = when (this) {
     else -> PornhwaDb.READING
 }
 
-internal fun parseIsoDateMillis(isoDate: String?): Long {
-    if (isoDate.isNullOrBlank()) return 0L
+internal fun parseIsoTrackDate(isoDate: String?): TrackDate? {
+    if (isoDate.isNullOrBlank()) return null
     return runCatching {
-        LocalDate.parse(isoDate.substringBefore("T"))
-            .atStartOfDayIn(TimeZone.currentSystemDefault())
-            .toEpochMilliseconds()
-    }.getOrDefault(0L)
+        TrackDate.Day(LocalDate.parse(isoDate.substringBefore("T")))
+    }.getOrNull()
 }
 
 internal fun formatPornhwaDbScore(score: Double): String {

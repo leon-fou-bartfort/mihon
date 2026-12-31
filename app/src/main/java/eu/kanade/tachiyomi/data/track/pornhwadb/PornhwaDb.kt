@@ -127,12 +127,8 @@ class PornhwaDb(
         if (track.status != COMPLETED && didReadChapter) {
             if (track.total_chapters > 0 && track.last_chapter_read.toLong() == track.total_chapters) {
                 track.status = COMPLETED
-                track.finished_reading_date = System.currentTimeMillis()
             } else if (track.status != REREADING) {
                 track.status = READING
-                if (track.last_chapter_read == 1.0 && track.started_reading_date == 0L) {
-                    track.started_reading_date = System.currentTimeMillis()
-                }
             }
         }
 
@@ -441,8 +437,8 @@ class PornhwaDb(
         track.status = entry.status.toPornhwaDbTrackStatus()
         track.last_chapter_read = entry.currentChapter?.toDouble() ?: 0.0
         track.total_chapters = entry.pornhwa.totalChapters?.toLong() ?: track.total_chapters
-        track.started_reading_date = parseIsoDateMillis(entry.startedAt)
-        track.finished_reading_date = parseIsoDateMillis(entry.finishedAt)
+        track.started_reading_date = parseIsoTrackDate(entry.startedAt)
+        track.finished_reading_date = parseIsoTrackDate(entry.finishedAt)
         track.private = entry.isPrivate
         track.tracking_url = buildSeriesWebUrl(entry.pornhwa.id, entry.pornhwa.slug)
     }
