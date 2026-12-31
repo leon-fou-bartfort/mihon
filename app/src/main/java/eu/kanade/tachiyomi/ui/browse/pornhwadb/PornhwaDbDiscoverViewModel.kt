@@ -10,6 +10,7 @@ import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
 import eu.kanade.domain.track.service.TrackPreferences
 import eu.kanade.tachiyomi.data.track.pornhwadb.PornhwaDb
+import eu.kanade.tachiyomi.data.track.pornhwadb.containsIgnoreCase
 import eu.kanade.tachiyomi.data.track.pornhwadb.dto.PornhwaDbCharacterSearchItem
 import eu.kanade.tachiyomi.data.track.pornhwadb.dto.PornhwaDbDiscoverFeed
 import eu.kanade.tachiyomi.data.track.pornhwadb.dto.PornhwaDbSceneFilter
@@ -17,7 +18,7 @@ import eu.kanade.tachiyomi.data.track.pornhwadb.dto.PornhwaDbSceneSearchItem
 import eu.kanade.tachiyomi.data.track.pornhwadb.dto.PornhwaDbSeries
 import eu.kanade.tachiyomi.data.track.pornhwadb.dto.PornhwaDbSeriesFilter
 import eu.kanade.tachiyomi.data.track.pornhwadb.dto.PornhwaDbTagOption
-import eu.kanade.tachiyomi.data.track.pornhwadb.toggleIgnoreCase
+import eu.kanade.tachiyomi.data.track.pornhwadb.removeIgnoreCase
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -187,9 +188,31 @@ class PornhwaDbDiscoverViewModel(
     }
 
     fun toggleSceneTagQuick(tag: String) {
+        val clean = tag.trim()
+        if (clean.isEmpty()) return
         _state.update { current ->
-            val updated = current.sceneFilter.tags.toggleIgnoreCase(tag)
-            current.copy(sceneFilter = current.sceneFilter.copy(tags = updated))
+            val inQuick = current.quickSceneTags.containsIgnoreCase(clean)
+            val inFilter = current.sceneFilter.tags.containsIgnoreCase(clean)
+            if (inQuick || inFilter) {
+                val updatedQuick = current.quickSceneTags.removeIgnoreCase(clean)
+                val updatedFilter = current.sceneFilter.tags.removeIgnoreCase(clean)
+                val nextSearchQuery = if (inQuick && current.sceneSearchQuery != null) {
+                    updatedQuick.joinToString(", ").ifEmpty { null }
+                } else {
+                    current.sceneSearchQuery
+                }
+                current.copy(
+                    quickSceneTags = updatedQuick,
+                    sceneSearchQuery = nextSearchQuery,
+                    sceneFilter = current.sceneFilter.copy(tags = updatedFilter),
+                )
+            } else {
+                current.copy(
+                    sceneFilter = current.sceneFilter.copy(
+                        tags = current.sceneFilter.tags + clean,
+                    ),
+                )
+            }
         }
         loadScenes(page = 1, append = false)
     }
